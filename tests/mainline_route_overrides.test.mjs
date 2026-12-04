@@ -124,13 +124,14 @@ test('Jungang trains use the verified Geumseong-Hwabon mainline',()=>{
  const city=map.passThroughVariants.find(item=>item.id==='seoul-byeongmokan-city-hsr-via-hangangro-pass');assert.ok(hasPoint(city.geometry,[126.896959,37.376851]));assert.ok(!hasPoint(city.geometry,[126.891416,37.376859]));assert.ok(!hasPoint(city.geometry,[126.90716,37.371245]));
 });
 
-test('the tourist service uses consecutive points of the same raw Panam curve',()=>{
- const variants=map.routeVariants.filter(item=>item.grade==='국악와인');
+test('the shared Gyeongbu corridor uses consecutive points of the raw Panam curve',()=>{
+ const variants=map.routeVariants.filter(item=>item.line==='경부선'&&item.id?.startsWith('gyeongbu-panam-'));
  assert.equal(variants.length,2);
  const raw=latest.tracks[121];
  for(const [index,[from,to,start,end]] of [['대전','판암',0,13],['판암','세천',13,25]].entries()){
   const variant=variants[index];
   assert.equal(variant.from,from);
+  assert.equal(variant.grade,undefined);
   assert.equal(variant.to,to);
   assert.equal(variant.sourceVersion,latest.source.sha256);
   assert.deepEqual(Array.from(variant.originalTrackIds),['current:121']);

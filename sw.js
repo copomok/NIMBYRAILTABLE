@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nimbirail-2026120501';
+const CACHE_NAME = 'nimbirail-2026120502';
 const ASSETS = [
   '/NIMBYRAILTABLE/js/shared/nimbi_rail_domain.js',
   '/NIMBYRAILTABLE/',
