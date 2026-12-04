@@ -44,6 +44,11 @@ test('Gyeongbu shared corridor preserves the full raw track through Noryangjin, 
 test('Gyooe route connects Jugyo directly to Haengsin without Neunggok',()=>{
  const item=route('gyooe:0');assert.ok(!item.stations.some(station=>station.name==='능곡'));
  const {index,geometry}=segment('gyooe:0','주교','행신');assert.equal(item.representativeKinds[index],'route-confirmed');assert.ok(geometry.length>10);
+ for(const point of [[126.82369,37.641122],[126.814447,37.626409],[126.827298,37.61358]])assert.ok(hasPoint(geometry,point));
+ assert.ok(!hasPoint(geometry,[126.829952,37.630313]));
+ const correction=overrides.segments.find(record=>record.routeId==='gyooe:0'&&record.from==='주교');
+ for(const [a,b] of correction.reconstructedJoins)assert.ok(distanceKm(a,b)<.04);
+
 });
 
 test('Seoul to Namgeumho uses the north-south intercity platforms',()=>{
