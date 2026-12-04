@@ -139,3 +139,22 @@ test('the shared Gyeongbu corridor uses consecutive points of the raw Panam curv
   assert.deepEqual(variant.geometry,expected);
  }
 });
+
+test('restored corridors carry shared source evidence and explicit route joins',()=>{
+ const ids=['jungang-hwabon-west-north','jungang-hwabon-west-south','nambunaelyuk-gisan',
+  'yeongdong-taebaek-west-bend','chungbuk-cheongju-west','sejongsecheon-banseok-west',
+  'sejongsecheon-seodaejeon-daejeon','sejongsecheon-daejeon-east','manpo-west-suncheon',
+  'manpo-north-kaechon-kujang','manpo-kujang-hyangsan'];
+ for(const id of ids){
+  const variant=map.routeVariants.find(item=>item.id===id);
+  assert.ok(variant,id);
+  assert.equal(variant.sourceVersion,latest.source.sha256);
+  assert.equal(variant.grade,undefined);
+  assert.ok(variant.originalTrackIds.length,id);
+  for(const [from,to] of variant.reconstructedJoins){
+   assert.ok(distanceKm(from,to)<.2,id);
+   assert.ok(variant.geometry.some((point,i)=>String(point)===String(from)&&String(variant.geometry[i+1])===String(to)),id);
+  }
+ }
+ assert.equal(map.unconfirmedRouteSegments.length,0);
+});
