@@ -1,0 +1,84 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import { execFileSync } from 'node:child_process';
+
+const source = fs.readFileSync(new URL('../data/nimbi_incident_plan.js', import.meta.url), 'utf8');
+function runtime(at) {
+  const RealDate = Date;
+  class FixedDate extends RealDate {
+    constructor(...args) { super(...(args.length ? args : [at])); }
+    static now() { return new RealDate(at).getTime(); }
+  }
+  const host = { innerHTML: '' };
+  const context = { Date: FixedDate, NOTICES: [], setInterval() {}, document: { getElementById: id => id === 'incident-home-banner' ? host : null } };
+  context.window = context;
+  vm.createContext(context);
+  vm.runInContext(source, context);
+  return { api: context.NIMBI_INCIDENT, notices: context.NOTICES, host };
+}
+
+test('사고 전에는 정상·차단 중에는 운휴·재개 후에도 해당 운행일 운휴가 유지된다', () => {
+  const before = runtime('2026-12-05T10:29:00+09:00');
+  assert.equal(before.api.phase(), 'normal');
+  assert.equal(before.api.isCancelled({ no: '1245' }, '2026-12-05'), false);
+  assert.equal(before.notices.length, 0);
+  const active = runtime('2026-12-05T10:30:00+09:00');
+  assert.equal(active.api.phase(), 'restricted');
+  assert.equal(active.api.isCancelled({ no: '1245' }, '2026-12-05'), true);
+  assert.equal(active.api.disposition({ no: '1252' }, '2026-12-05'), 'indirect_cancelled');
+  assert.match(active.host.innerHTML, /운행 중단/);
+  assert.equal(active.notices.length, 1);
+  const restored = runtime('2026-12-05T18:30:00+09:00');
+  assert.equal(restored.api.phase(), 'recovered');
+  assert.equal(restored.api.isCancelled({ no: '1252' }, '2026-12-05'), true);
+  assert.equal(restored.api.isCancelled({ no: '1250' }, '2026-12-05'), false);
+});
+
+test('한국 시간대가 아닌 기기에서도 04:00 운행일을 동일하게 계산한다', () => {
+  const sourceTime = new Date('2026-12-05T03:59:00+09:00');
+  const active = runtime('2026-12-05T11:00:00+09:00');
+  assert.equal(active.api.serviceDay(sourceTime), '2026-12-04');
+  assert.equal(active.api.serviceDay(new Date('2026-12-05T04:00:00+09:00')), '2026-12-05');
+});
+
+test('04:00 운행일 경계와 공지의 시뮬레이션 표기를 유지한다', () => {
+  const overnight = runtime('2026-12-06T03:59:00+09:00');
+  assert.equal(overnight.api.serviceDay(), '2026-12-05');
+  assert.equal(overnight.api.isCancelled({ no: '1245' }), true);
+  const next = runtime('2026-12-06T04:00:00+09:00');
+  assert.equal(next.api.phase(), 'closed');
+  assert.equal(next.api.serviceDay(), '2026-12-06');
+  assert.equal(next.api.isCancelled({ no: '1245' }), false);
+  assert.match(next.notices[0].title, /시뮬레이션/);
+  assert.match(next.notices[0].body, /<table>/);
+  assert.match(next.notices[0].body, /1252/);
+});
+
+test('열차 위치·길찾기·단일/환승/여행 예매와 좌석 재고가 운휴 오버레이를 조회한다', () => {
+  const app = fs.readFileSync(new URL('../js/nimbi_rail.js', import.meta.url), 'utf8');
+  const inventory = fs.readFileSync(new URL('../js/features/nimbi_inventory.js', import.meta.url), 'utf8');
+  const delay = fs.readFileSync(new URL('../js/features/nimbi_delay.js', import.meta.url), 'utf8');
+  const operations = fs.readFileSync(new URL('../js/features/nimbi_operations_hub.js', import.meta.url), 'utf8');
+  assert.match(app, /function getCurrentStatus\(t, atMin\)\{\s*if\(window\.NIMBI_INCIDENT\?\.isCancelled\(t\)\)/);
+  assert.match(app, /id='incident-layer'/);
+  assert.match(app, /phase==='cancelled'/);
+  assert.match(app, /function searchByRoute\(\)[\s\S]*?window\.NIMBI_INCIDENT\?\.isCancelled\(t\)/);
+  assert.match(app, /const scanDirect=\(A,B\)=>\{[\s\S]*?isCancelled\(t,dateGo\)/);
+  assert.match(app, /function openBookingPopup\([\s\S]*?isCancelled\(t,travelDate\|\|todayLocalStr\(\)\)/);
+  assert.match(app, /function confirmXferBooking\([\s\S]*?isCancelled\(inventoryTrain,travelDate\)/);
+  assert.match(app, /function _bookOneLegInto\([\s\S]*?isCancelled\(t,date\)/);
+  assert.match(app, /function _mrEdgeAllowed\(edge\)\{\s*if\(edge\.type==='rail'&&typeof window!=='undefined'&&window\.NIMBI_INCIDENT\?\.isCancelled\(edge\.train\)\)/);
+  assert.match(inventory, /const available=[^\n]*NIMBI_INCIDENT\?\.isCancelled/);
+  assert.match(delay, /function _simState\(t,travelDate\)\{\s*if\(window\.NIMBI_INCIDENT\?\.isCancelled/);
+  assert.match(operations, /\['incident','비상운행'\]/);
+});
+
+test('앱 운휴 목록은 검증된 편성 초안과 일치한다', () => {
+  const report = JSON.parse(execFileSync(process.execPath, [new URL('../tools/incident_dry_run.mjs', import.meta.url).pathname], { encoding: 'utf8' }));
+  assert.equal(report.conservativeDraft.valid, true);
+  const runtimeNumbers = Array.from(runtime('2026-12-05T11:00:00+09:00').api.affectedNumbers).sort();
+  const checkedNumbers = report.conservativeDraft.changedTrains.map(entry => entry.no).sort();
+  assert.deepEqual(runtimeNumbers, checkedNumbers);
+});

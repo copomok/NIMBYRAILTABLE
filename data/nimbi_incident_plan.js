@@ -1,0 +1,68 @@
+// 2026-12-05 보은선 사고: 정규 시간표 원본을 변경하지 않는 날짜별 운행 오버레이.
+// Shadow 검증 결과와 동일한 운용을 사용한다. 향후 사고는 별도 검증된 계획으로 추가한다.
+(function(global){
+  'use strict';
+  const incident=Object.freeze({
+    id:'2026-12-05-boeun-heoin-suhan', date:'2026-12-05',
+    occurredAt:'2026-12-05T10:30:00+09:00', reopenedAt:'2026-12-05T18:30:00+09:00',
+    line:'보은선', between:['회인','수한'], type:'선로 시설 장애',
+    directlyCancelled:Object.freeze(['1245','1246','1247','1248','1249']),
+    indirectlyCancelled:Object.freeze(['1252']),
+    unaffectedAfterRecovery:Object.freeze(['1250','1251']),
+  });
+  const cancelled=new Set([...incident.directlyCancelled,...incident.indirectlyCancelled]);
+  function serviceDay(now=new Date()){
+    // 사고 시각과 운행일은 사용자 기기의 시간대와 무관하게 한국 표준시를 따른다.
+    const date=new Date(now.getTime()+9*60*60000-(4*60*60000));
+    return `${date.getUTCFullYear()}-${String(date.getUTCMonth()+1).padStart(2,'0')}-${String(date.getUTCDate()).padStart(2,'0')}`;
+  }
+  function phase(now=new Date()){
+    if(now.getTime()<Date.parse(incident.occurredAt))return 'normal';
+    if(serviceDay(now)!==incident.date)return 'closed';
+    return now.getTime()<Date.parse(incident.reopenedAt)?'restricted':'recovered';
+  }
+  function disposition(train,date=serviceDay(),now=new Date()){
+    if(!train||date!==incident.date||now.getTime()<Date.parse(incident.occurredAt))return null;
+    const no=String(train.no||train);
+    if(cancelled.has(no))return no==='1252'?'indirect_cancelled':'cancelled';
+    return null;
+  }
+  function renderHomeBanner(){
+    const host=document.getElementById('incident-home-banner');if(!host)return;
+    const current=phase();
+    if(current==='normal'||current==='closed'){host.innerHTML='';return;}
+    host.innerHTML=`<section class="incident-banner" role="status">
+      <div><small>사고 시뮬레이션 · 보은선</small><strong>${current==='restricted'?'회인–수한 구간 운행 중단':'회인–수한 구간 운행 재개'}</strong>
+      <p>${current==='restricted'?'운휴 6편 · 18:30 재개 예정':'18:30부터 구간 운행 재개 · 당일 운휴 6편 유지'}</p></div>
+      <button type="button" onclick="switchTab('notice')">운행 조정 보기</button></section>`;
+  }
+  global.NIMBI_INCIDENT={incident,serviceDay,phase,disposition,
+    isCancelled:(train,date,now)=>!!disposition(train,date,now),
+    affectedNumbers:[...cancelled],renderHomeBanner};
+  renderHomeBanner();
+  const adjustedRows=[...cancelled].map(no=>{
+    const train=typeof ALL_TRAINS!=='undefined'?ALL_TRAINS.find(item=>String(item.no)===no):null;
+    if(!train)return `<tr><td>${no}</td><td colspan="5">원본 시간표 확인 필요</td></tr>`;
+    const first=train.stops[0],last=train.stops[train.stops.length-1];
+    return `<tr><td>${no}</td><td>${train.grade}</td><td>${first.s} ${first.dep||first.arr||'-'}</td><td>${last.s} ${last.arr||last.dep||'-'}</td><td>전 구간 운휴</td><td>${no==='1252'?'차량 운용 연결':'사고 구간 차단'}</td></tr>`;
+  }).join('');
+  const notice={
+    date:incident.date,cat:'service',title:'[사고 시뮬레이션] 보은선 회인–수한 구간 운행 조정',
+    body:`이 공지는 실제 철도 사고가 아닌 님비레일 사고 시뮬레이션입니다.<br><br>12월 5일 10:30 선로 시설 장애 시나리오에 따라 보은선 회인–수한 구간의 양방향 열차 운행이 중단됩니다.<br><br>
+<div class="n-warn">운행 중단: 회인–수한 · 정상 운행 재개 예정: 18:30</div><br>
+<strong>운휴 열차</strong><br>문의–상주 ITX-마음 1245·1246·1247·1248·1249호가 운휴합니다. 차량 연결상 1252호도 운휴합니다.<br><br>
+1241~1244호는 사고 전에 운행을 마쳤으며, 1250·1251호는 구간 재개 뒤 정상 운행합니다. 사고 구간과 관련 없는 열차는 정상 운행합니다.<br><br>
+조정 열차 총 6편(직접 5편·차량 운용 간접 1편). 마지막 갱신: 2026-12-05 10:30.<br><br>
+<table><thead><tr><th>번호</th><th>등급</th><th>기존 출발</th><th>기존 도착</th><th>변경</th><th>사유</th></tr></thead><tbody>${adjustedRows}</tbody></table><br>
+<a href="reports/2026-12-05-major-incident-shadow.md" target="_blank" rel="noopener noreferrer">전체 열차·편성 검증 내역 보기</a>`
+  };
+  function ensureNotice(){
+    if(typeof NOTICES==='undefined'||phase()==='normal')return;
+    if(!NOTICES.some(item=>item.title===notice.title))NOTICES.push(notice);
+  }
+  ensureNotice();
+  setInterval(()=>{
+    ensureNotice();renderHomeBanner();
+    if(document.getElementById('panel-home')?.classList.contains('active'))global.nimbiRefreshOverview?.();
+  },60000);
+})(window);

@@ -1259,6 +1259,7 @@ function _simViewArr(t){
 
 // ── 조회 API ──
 function _simState(t,travelDate){
+  if(window.NIMBI_INCIDENT?.isCancelled(t,travelDate))return {phase:'cancelled',current:0,final:0,recorded:false};
   if(!t||!_simDelayOn||(travelDate&&!_simTicketMatchesServiceDay(t,travelDate))){
     return {phase:'none',current:0,final:0,recorded:false};
   }
@@ -1305,6 +1306,7 @@ function _simDelayPairAtStop(t,idx){
   return {arr,dep,shortened:true,held:false};
 }
 function _simDelay(t, clock, travelDate){
+  if(window.NIMBI_INCIDENT?.isCancelled(t,travelDate))return 0;
   if(travelDate&&!_simTicketMatchesServiceDay(t,travelDate))return 0;
   if(!_simDelayOn||_simExpired(t)) return 0;
   const pr=_simProfile(t); const cd=_simViewArr(t); const {m,firstM,lastM}=pr;
@@ -1319,6 +1321,7 @@ function _simDelay(t, clock, travelDate){
   return cd[cd.length-1];
 }
 function _simFinalDelay(t,travelDate){
+  if(window.NIMBI_INCIDENT?.isCancelled(t,travelDate))return 0;
   if(travelDate&&!_simTicketMatchesServiceDay(t,travelDate))return 0;
   if(!_simDelayOn||_simExpired(t))return 0; const pr=_simProfile(t);
   const relational=_dispatchInfo(t);

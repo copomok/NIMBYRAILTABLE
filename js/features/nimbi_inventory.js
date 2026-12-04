@@ -90,7 +90,7 @@
     const booked=Math.min(cap,Math.max(0,...used)),userBooked=Math.min(booked,Math.max(0,...user));
     return{capacity:cap,booked,simulatedBooked:Math.max(0,booked-userBooked),userBooked,available:Math.max(0,cap-booked),eligible:true};
   }
-  const available=(train,from,to,date,seatClass,now)=>classState(train,from,to,date,seatClass,now).available;
+  const available=(train,from,to,date,seatClass,now)=>g.NIMBI_INCIDENT?.isCancelled(train,date,now)?0:classState(train,from,to,date,seatClass,now).available;
   function congestion(train,from,to,date,now){
     const s=snapshot(train,date,now);if(!s)return null;
     const od=find(s.stops,from,to),a=od?.[0]??0,b=od?.[1]??s.onboardLoads.length;

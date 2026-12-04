@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nimbirail-2026120504';
+const CACHE_NAME = 'nimbirail-2026120505';
 const ASSETS = [
   '/NIMBYRAILTABLE/js/shared/nimbi_rail_domain.js',
   '/NIMBYRAILTABLE/',
@@ -6,6 +6,7 @@ const ASSETS = [
   '/NIMBYRAILTABLE/assets/css/nimbi_rail.css',
   '/NIMBYRAILTABLE/assets/css/nimbi_redesign.css',
   '/NIMBYRAILTABLE/assets/css/nimbi_operations_hub.css',
+  '/NIMBYRAILTABLE/assets/css/nimbi_incident.css',
   '/NIMBYRAILTABLE/js/nimbi_rail.js',
   '/NIMBYRAILTABLE/data/nimbi_rail_data.js',
   '/NIMBYRAILTABLE/data/nimbi_north_ingame_routes.js',
@@ -30,6 +31,8 @@ const ASSETS = [
   '/NIMBYRAILTABLE/data/nimbi_regional_platforms.js',
   '/NIMBYRAILTABLE/data/nimbi_station_history.js',
   '/NIMBYRAILTABLE/data/nimbi_rail_notices.js',
+  '/NIMBYRAILTABLE/data/nimbi_incident_plan.js',
+  '/NIMBYRAILTABLE/reports/2026-12-05-major-incident-shadow.md',
   '/NIMBYRAILTABLE/data/nimbi_pax.js',
   '/NIMBYRAILTABLE/data/nimbi_train_demand.js',
   '/NIMBYRAILTABLE/data/nimbi_demand_data.js',

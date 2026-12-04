@@ -358,6 +358,7 @@ function switchTab(n){
   if(n==='home'){
     if(typeof renderDailyDiscovery==='function')renderDailyDiscovery();
     updateHomeTripWidget();
+    if(window.NIMBI_INCIDENT)window.NIMBI_INCIDENT.renderHomeBanner();
   }
   if(n==='book') renderBookTab();
   if(n==='delay'){const el=document.getElementById('result-delay');if(el)renderSIDelay(el);}
@@ -442,6 +443,7 @@ function fmtEtaKor(m){
   return `약 ${h}시간${mm?` ${mm}분`:''} 후 출발 예정`;
 }
 function getCurrentStatus(t, atMin){
+  if(window.NIMBI_INCIDENT?.isCancelled(t))return {status:'cancelled',nowMin:atMin};
   const now=new Date();
   const nowMin = atMin !== undefined ? atMin : now.getHours()*60+now.getMinutes();
 
@@ -677,6 +679,8 @@ function renderDetail(t){
     } else if(status.status==='before'){
       const etaTxt=(status.etaMin!=null)?`<br><span class="eta-sub">${fmtEtaKor(status.etaMin)}</span>`:'';
       statusBanner=`<div class="train-status-banner before">🕒 운행을 준비중인 열차입니다${etaTxt}</div>`;
+    } else if(status.status==='cancelled'){
+      statusBanner='<div class="train-status-banner done" role="status">사고 시뮬레이션 · 해당 열차는 운휴합니다</div>';
     } else {
       statusBanner=`<div class="train-status-banner done">운행이 종료된 열차입니다</div>`;
     }
@@ -724,7 +728,7 @@ function renderDetail(t){
     </div>
     <div id="tl-${t.no}">${_detailViewMode==='table'?renderTableView(t):rows}</div>
     <div class="ticket-cta-wrap" style="display:flex;gap:8px;flex-wrap:wrap">
-      <button class="btn btn-primary ticket-cta-btn" style="flex:1" onclick="openBookingPopup('${t.no}','${first?.s||''}','${last?.s||''}','${depT}','${arrT}')">🎫 승차권 예매 (전 구간)</button>
+      <button class="btn btn-primary ticket-cta-btn" style="flex:1" ${window.NIMBI_INCIDENT?.isCancelled(t)?'disabled title="운휴 열차는 예매할 수 없습니다"':''} onclick="openBookingPopup('${t.no}','${first?.s||''}','${last?.s||''}','${depT}','${arrT}')">🎫 승차권 예매 (전 구간)</button>
     </div>
   </div>`;
 }
@@ -779,10 +783,11 @@ function searchByStation(){
     const dC=hasTime(dep)?`<span class="time-dep">${dep}</span>`:'<span style="color:var(--text3)">-</span>';
     const nightCls=(nightF==='highlight'&&isNight)?' class="night-train-row"':'';
     const rs=isPass?'style="opacity:.6;font-style:italic"'+nightCls:nightCls;
-    return `<tr ${rs} data-sort="${sortT}" onclick="jumpToTrain('${t.no}')">
+    const incidentCancelled=window.NIMBI_INCIDENT?.isCancelled(t);
+    return `<tr ${rs} data-sort="${sortT}" data-incident-cancelled="${incidentCancelled?'true':'false'}" onclick="jumpToTrain('${t.no}')">
       <td>${trainChip(t.no,t.grade,`event.stopPropagation();jumpToTrain('${t.no}')`)}</td>
       <td>${gradeHtml(t.grade)}</td><td>${lineChipHtml(t.line)}</td>
-      <td>${dirLabel(t.dir)}</td><td style="font-weight:500">${t.dest}</td>
+      <td>${dirLabel(t.dir)}</td><td style="font-weight:500">${t.dest}${incidentCancelled?' · 운휴':''}</td>
       <td>${aC}</td><td>${dC}</td></tr>`;
   }).join('');
   const fb=document.getElementById('fav-btn-station');
@@ -799,7 +804,7 @@ function insertNextTrainBtn(el){
   const now=new Date();
   const nowMin=now.getHours()*60+now.getMinutes();
   const rows=[...el.querySelectorAll('tbody tr[data-sort]')];
-  const target=rows.find(r=>{const t=parseInt(r.dataset.sort);return t!==9999&&t>=nowMin;});
+  const target=rows.find(r=>{const t=parseInt(r.dataset.sort);return r.dataset.incidentCancelled!=='true'&&t!==9999&&t>=nowMin;});
   if(!target)return;
   // 필터 버튼 옆에 삽입
   const filterBtn=document.getElementById('btn-filter-station');
@@ -903,6 +908,7 @@ function searchByRoute(){
   let directs=[];
   ALL_TRAINS.forEach(t=>{
     if(!gradeMatch(t.grade,gradeF))return;
+    if(window.NIMBI_INCIDENT?.isCancelled(t))return;
     const stops=t.stops;
     const pair=travelStopIndexes(t,from,to);
     if(!pair)return;
@@ -957,6 +963,7 @@ function searchByRoute(){
     const legs=[];
     ALL_TRAINS.forEach(t=>{
       if(!gradeMatch(t.grade,gradeF))return;
+      if(window.NIMBI_INCIDENT?.isCancelled(t))return;
       const stops=t.stops;
       const fi=stops.findIndex(s=>s.s===depStn);
       if(fi===-1||isPassStop(t,depStn))return;
@@ -990,6 +997,7 @@ function searchByRoute(){
     // 환승역에서 to로 가는 열차
     ALL_TRAINS.forEach(t2=>{
       if(t2===l1.t)return;
+      if(window.NIMBI_INCIDENT?.isCancelled(t2))return;
       const stops=t2.stops;
       const xi=stops.findIndex(s=>s.s===xStn);
       const ti=stops.findIndex(s=>s.s===to);
@@ -3324,6 +3332,22 @@ function updateMapTrains(){
   // 기존 열차 레이어 제거
   const old=svgEl.querySelector('#train-layer');
   if(old)old.remove();
+  const oldIncident=svgEl.querySelector('#incident-layer');
+  if(oldIncident)oldIncident.remove();
+  if(window.NIMBI_INCIDENT?.phase()==='restricted'&&['boeun','all','allregions'].includes(_mapCurrentLine)){
+    const a=_mapStnPos?.['회인'],b=_mapStnPos?.['수한'];
+    if(a&&b){
+      const ns='http://www.w3.org/2000/svg',layer=document.createElementNS(ns,'g');layer.id='incident-layer';
+      layer.setAttribute('aria-label','사고 시뮬레이션: 회인–수한 운행 중단');
+      layer.setAttribute('pointer-events','none');
+      const rail=document.createElementNS(ns,'line');
+      for(const [key,value] of Object.entries({x1:a.x,y1:a.y,x2:b.x,y2:b.y,stroke:'#ef4444','stroke-width':5,'stroke-dasharray':'7 5','stroke-linecap':'round'}))rail.setAttribute(key,value);
+      layer.appendChild(rail);
+      const marker=document.createElementNS(ns,'circle');
+      for(const [key,value] of Object.entries({cx:(a.x+b.x)/2,cy:(a.y+b.y)/2,r:7,fill:'#ef4444',stroke:'#fff','stroke-width':2}))marker.setAttribute(key,value);
+      layer.appendChild(marker);svgEl.appendChild(layer);
+    }
+  }
 
   const reachActive=_mapReachability&&(
     (_mapReachability.mode==='train'&&['all','north','allregions'].includes(_mapCurrentLine))||
@@ -5909,6 +5933,7 @@ function genTicketId(){
 function openBookingPopup(trainNo, fromStn, toStn, depTime, arrTime, travelDate){
   const t=getTrainByNo(trainNo);
   if(!t){alert('열차 정보를 찾을 수 없습니다.');return;}
+  if(window.NIMBI_INCIDENT?.isCancelled(t,travelDate||todayLocalStr())){alert('사고 시뮬레이션으로 운휴하는 열차입니다. 이 운행일에는 예매할 수 없습니다.');return;}
   const initialPassengerCount=Math.max(1,Math.min(6,Number(window._bookingPassengerCount)||1));
   // book-detail-backdrop(z-index:9900)이 booking popup(z-index:9400)을 가리는 것 방지
   document.getElementById('book-detail-wrap')?.remove();
@@ -6277,6 +6302,7 @@ function confirmBooking(trainNo,fromStn,toStn,depTime,arrTime){
 
   const dateInput=document.getElementById('booking-date');
   const travelDate=dateInput&&dateInput.value?dateInput.value:todayLocalStr();
+  if(window.NIMBI_INCIDENT?.isCancelled(t,travelDate)){alert('사고 시뮬레이션으로 운휴하는 열차입니다.');return;}
   if(typeof canBookOD==='function'&&!canBookOD(t,fromStn,toStn,count,travelDate,seatClass)){
     const left=typeof getAvailableSeats==='function'?getAvailableSeats(t,fromStn,toStn,travelDate,seatClass):0;
     // 좌석 등급이 일부 구간만 매진된 경우: 입석+좌석 결합 승차권 제안
@@ -8374,12 +8400,14 @@ function _ticketCardHTML(tk){
     const cancelledCls=tk.status==='cancelled'?' ticket-cancelled':'';
     const seatList=seatSummary(tk.seats);
     const _tkt=getTrainByNo(tk.trainNo);
+    const incidentAffected=!!(_tkt&&window.NIMBI_INCIDENT?.isCancelled(_tkt,tk.travelDate));
     const tkDistKm=tk.distanceKm||(_tkt?Math.round(routeDistanceKm(_tkt,tk.fromStn,tk.toStn)):0);
   const isTravelToday=_tkt?_bookRouteIsLiveServiceDate(_tkt,tk.travelDate):tk.travelDate===todayLocalStr();
   return `<div class="ticket-card${cancelledCls}" style="--ticket-grade:${gradeColor}" onclick="openQRPopup('${tk.id}')">
       <div class="ticket-card-top" style="border-color:${gradeColor}">
         <span class="ticket-grade" style="color:${gradeColor}">${tk.grade}</span>
         <span class="ticket-no">${tk.trainNo}</span>
+        ${incidentAffected?'<span class="ticket-status-badge" title="기존 승차권은 자동 삭제되지 않습니다">사고 운휴 · 확인 필요</span>':''}
         ${tk.xferGroup?`<span class="ticket-xfer-badge" title="${tk.xferOrigin}→${tk.xferVia}→${tk.xferDest} 환승">🔄 환승 ${tk.xferSeq}/${tk.xferTotal}</span>`:''}
         ${tk.status==='cancelled'?'<span class="ticket-status-badge">취소됨</span>'
           :(()=>{const bs=ticketBoardState(tk);
@@ -8425,6 +8453,7 @@ function _xferTicketCardHTML(legs){
   legs=[...legs].sort((a,b)=>(a.xferSeq||0)-(b.xferSeq||0));
   const lead=legs[0], follow=legs[legs.length-1], g=lead;
   const allCancelled=legs.every(t=>t.status==='cancelled');
+  const incidentAffected=legs.some(tk=>window.NIMBI_INCIDENT?.isCancelled(getTrainByNo(tk.trainNo),tk.travelDate));
   const totalFare=legs.reduce((a,t)=>a+(t.totalFare||0),0);
   const isTravelToday=legs.some(tk=>{const train=getTrainByNo(tk.trainNo);return train&&_bookRouteIsLiveServiceDate(train,tk.travelDate);});
   const cancelledCls=allCancelled?' ticket-cancelled':'';
@@ -8456,6 +8485,7 @@ function _xferTicketCardHTML(legs){
     </div>`;
   }).join('');
   const statusBadge=allCancelled?'<span class="ticket-status-badge" style="margin-left:auto">취소됨</span>'
+    :incidentAffected?'<span class="ticket-status-badge" style="margin-left:auto" title="기존 승차권은 자동 삭제되지 않습니다">사고 운휴 · 확인 필요</span>'
     :(()=>{const st=legs.map(l=>ticketBoardState(l));
       if(st.includes('active'))return '<span class="rt-board-badge rt-board-active" style="margin-left:auto">● 탑승 중</span>';
       if(st.every(s=>s==='done'))return '<span class="rt-board-badge rt-board-done" style="margin-left:auto">탑승 완료</span>';
@@ -9717,6 +9747,7 @@ function searchBookTrains(includeTransfer, includeAdj){
   const scanDirect=(A,B)=>{
     const arr=[];
     ALL_TRAINS.forEach(t=>{
+      if(window.NIMBI_INCIDENT?.isCancelled(t,dateGo))return;
       const stops=t.stops;
       const fi=stops.findIndex(s=>s.s===A);
       const ti=stops.findIndex(s=>s.s===B);
@@ -10232,6 +10263,11 @@ function openBookRouteDetail(trainNo,from,to,travelDate){
   }else{
     operationMain='운행이 종료된 열차입니다';
   }
+  if(window.NIMBI_INCIDENT?.isCancelled(t,serviceDate)){
+    operationMain='사고 시뮬레이션으로 운휴하는 열차입니다';
+    operationSub='해당 운행일에는 운행하지 않습니다';
+    liveStopIdx=-1;liveMarkerIdx=-1;liveLabel='';
+  }
   const timedStops=(t.stops||[]).filter(s=>hasTime(s.arr)||hasTime(s.dep));
   const showDelayTimes=liveServiceDate&&typeof _simDelayPairAtStop==='function';
   const rows=allStops.map((s,i)=>{
@@ -10560,6 +10596,7 @@ function confirmXferBooking(){
   const count=X.count||1, discount=X.discount||'none';
   for(const L of X.legs){
     const inventoryTrain=getTrainByNo(L.no);
+    if(window.NIMBI_INCIDENT?.isCancelled(inventoryTrain,travelDate)){alert(`${L.no}호 열차는 사고 시뮬레이션으로 운휴합니다.`);return;}
     if(typeof canBookOD==='function'&&!canBookOD(inventoryTrain,L.from,L.to,count,travelDate,L.cls)){
       const left=typeof getAvailableSeats==='function'?getAvailableSeats(inventoryTrain,L.from,L.to,travelDate,L.cls):0;
       alert(`${L.from} → ${L.to} 구간은 ${left>0?`${left}석만 남아`:'매진되어'} 환승 예매를 진행할 수 없습니다.`);
@@ -14628,6 +14665,7 @@ function _mrIntegratedEdges(){
   return _mrIntegratedEdgeCache=byFrom;
 }
 function _mrEdgeAllowed(edge){
+  if(edge.type==='rail'&&typeof window!=='undefined'&&window.NIMBI_INCIDENT?.isCancelled(edge.train))return false;
   if(edge.category==='gtx')return _mrTransportFilters.gtx;
   if(edge.category==='ktx')return _mrTransportFilters.ktx;
   if(edge.category==='general')return _mrTransportFilters.general;
@@ -14905,7 +14943,8 @@ function _renderJourney(){
   const gl=(typeof GL!=='undefined'&&GL[t.grade])||t.grade;
   // 진행률
   let prog=0, phase='before';
-  if(simState?.phase==='done'||status&&status.status==='done'){prog=100;phase='done';}
+  if(status?.status==='cancelled'){prog=0;phase='cancelled';}
+  else if(simState?.phase==='done'||status&&status.status==='done'){prog=100;phase='done';}
   else if(simState?.phase==='running'||status&&status.status==='running'){prog=Math.max(1,Math.min(99,(nowM-firstM)/(lastM-firstM)*100));phase='running';}
   else {prog=0;phase='before';}
   // 통과역 인지 위치 계산: 정차 중(dwell)·다음 실제 정차역(nextReal)을 직접 산출
@@ -14933,6 +14972,8 @@ function _renderJourney(){
       const dm=Math.round((stops[nextRealIdx].normArr??stops[nextRealIdx].normDep)-nowM);
       sub=dm<=0?`곧 ${_opsEsc(stops[nextRealIdx].s)} 도착`:`다음 정차 ${_opsEsc(stops[nextRealIdx].s)} · 약 ${dm}분 후 도착`;
     }
+  } else if(phase==='cancelled'){
+    head='사고 시뮬레이션 · 운휴';sub='이 운행일에는 열차가 운행하지 않습니다';
   } else if(phase==='before'){
     head='운행 준비 중';
     sub=(status&&status.etaMin!=null)?fmtEtaKor(status.etaMin):'';
@@ -14940,7 +14981,7 @@ function _renderJourney(){
   // 타임라인
   const li=stops.map((st,idx)=>{
     const leaveM=st.normDep??st.normArr;
-    const passed=(phase==='done')||(leaveM!=null&&nowM>leaveM+0.01);
+    const passed=(phase==='done')||(phase!=='cancelled'&&leaveM!=null&&nowM>leaveM+0.01);
     const isCur=phase==='running'&&idx===dwellIdx;
     const isNext=phase==='running'&&idx===nextRealIdx&&dwellIdx<0;
     const plat=(typeof _realPlatform==='function')?_realPlatform(t.no,st.s):null;
@@ -15118,6 +15159,7 @@ function _bookOneLegInto(leg, tripName, tickets){
   const t=getTrainByNo(leg.trainNo);
   if(!t)return {ok:false,err:'열차 정보 없음'};
   const date=leg.date, count=leg.passengerCount||1;
+  if(window.NIMBI_INCIDENT?.isCancelled(t,date))return {ok:false,err:'사고 시뮬레이션 운휴'};
   const disc=leg.discount||'none';
   let cls=leg.seatClass, seatChanged=null, mixSegments=null;
   if(typeof canBookOD==='function'&&!canBookOD(t,leg.fromStn,leg.toStn,count,date,cls)){

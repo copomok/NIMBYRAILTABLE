@@ -342,6 +342,7 @@
   }
 
   function initialise(){
+    window.nimbiRefreshOverview=renderOverview;
     const originalStationDetail=window.openStationDetail;
     if(typeof originalStationDetail==='function')window.openStationDetail=function(name){stationWorkspaceTab='detail';document.body.classList.remove('station-directory-open');document.body.classList.add('station-detail-open');const result=originalStationDetail(name);syncStationWorkspace();return result;};
     const originalModeSwitch=window.setAppMode;
