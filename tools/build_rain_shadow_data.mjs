@@ -24,22 +24,27 @@ const serviceMinute=value=>{const match=String(value||'').match(/^(\d{1,2}):(\d{
   if(!match||Number(match[2])>59)return NaN;
   const n=Number(match[1])*60+Number(match[2]);return n<240?n+1440:n};
 const inferredStock=[];
+const reconstructedStock=[];
 function terminalPlatform(no,station,role){
   const train=trainContext.byNo.get(no),stop=train?.stops?.find(row=>row.s===station);
   const actual=Number(platforms.byNo[no]?.[station]||stop?.p);
   if(Number.isInteger(actual)&&actual>0)return actual;
-  // The Seoul–Daejeon Mugunghwa line uses 32/33 at Hoedeok in the in-game
-  // station platform table. Train-specific pass records omit that platform.
+  // The in-game Hoedeok table explicitly assigns both Seoul–Daejeon and
+  // Seoul–Busan Mugunghwa services to 32/33. Their pass records omit p.
   const expected=role==='arrival'?32:33;
   const entry=platforms.byStation?.['회덕']?.[expected];
+  const endpoints=[train?.stops?.[0]?.s,train?.stops?.at(-1)?.s];
+  const route=endpoints.sort().join('-');
   if(station==='회덕'&&train?.grade==='무궁화호'&&
-    entry?.l?.some(line=>line.includes('서울-대전 무궁화호'))&&
-    [train.stops[0]?.s,train.stops.at(-1)?.s].sort().join('-')==='대전-서울')return expected;
+    ['대전-서울','부산-서울'].includes(route)&&
+    entry?.l?.some(line=>line.includes(`${endpoints.reverse().join('-')} 무궁화호`)))return expected;
   return null;
 }
 function priorDayLocation(set){
   const prior=dates['2026-12-05'];
   if(!prior)return null;
+  if(prior.vehicleJourneys&&Object.hasOwn(prior.vehicleJourneys,set.id))
+    return prior.vehicleJourneys[set.id];
   const origin=trainContext.byNo.get(set.normalSequence[0])?.stops?.[0]?.s;
   let station=origin,at=-Infinity,operated=0;
   for(const no of set.normalSequence){
@@ -269,6 +274,323 @@ for(const segment of report.segments){
       if(applyInferred(item.first,item.second,stock.vehicle))stock.availableMinute=item.finish;
     }
   }
+  // A cancelled train number need not keep its original consist. Reuse an
+  // idle, verified consist in the same place and of the same grade, but only
+  // for a complete out-and-back pair which fits between that consist's other
+  // trips. This also lets a train after the line reopens return a vehicle that
+  // was shortened to the safe side of the closure earlier that morning.
+  const crossReassignments=[];
+  const eligible=no=>treatments[no]&&!treatments[no].startsWith('shortened_')&&
+    treatments[no]!=='held_at_safe_limit';
+  const crossFirsts=[];
+  for(const row of segment.partialCandidates.filter(row=>row.safePath&&eligible(row.no))){
+    const train=trainContext.byNo.get(row.no);
+    for(const [index,stop] of train.stops.slice(0,row.retainedStops.length).entries()){
+      if(index===0||!turnbacks.has(stop.s)||!terminalPlatform(row.no,stop.s,'arrival'))continue;
+      const arrival=stop.arr||stop.dep;
+      if(Number.isFinite(serviceMinute(arrival)))crossFirsts.push({...row,to:stop.s,arrival,
+        retainedStops:train.stops.slice(0,index+1).map(item=>item.s)});
+    }
+  }
+  const crossSeconds=[];
+  for(const row of segment.farSideCandidates.filter(row=>row.safePath&&eligible(row.no))){
+    const train=trainContext.byNo.get(row.no),start=train.stops.length-row.retainedStops.length;
+    for(let index=start;index<train.stops.length-1;index++){
+      const stop=train.stops[index];
+      if(!turnbacks.has(stop.s)||!terminalPlatform(row.no,stop.s,'departure'))continue;
+      const departure=stop.dep||stop.arr;
+      if(Number.isFinite(serviceMinute(departure)))crossSeconds.push({...row,from:stop.s,departure,
+        retainedStops:train.stops.slice(index).map(item=>item.s)});
+    }
+  }
+  for(const row of segment.affectedTrainKeys){
+    const no=row.split(':')[1],train=trainContext.byNo.get(no);
+    if(raw.get(no)!=='normal_pending_vehicle_link'||!eligible(no)||!train?.stops?.length)continue;
+    for(const station of turnbacks){
+      const index=train.stops.findIndex(stop=>stop.s===station);
+      if(index<=0||index>=train.stops.length-1||!terminalPlatform(no,station,'departure'))continue;
+      const departure=train.stops[index].dep||train.stops[index].arr;
+      if(!Number.isFinite(serviceMinute(departure))||
+        serviceMinute(departure)<serviceMinute('11:00'))continue;
+      const candidate={no,from:station,to:train.stops.at(-1).s,departure,
+        retainedStops:train.stops.slice(index).map(stop=>stop.s),safePath:true};
+      crossSeconds.push(candidate);
+    }
+  }
+  const fleets=[];
+  for(const set of segment.affectedConsists){
+    const prior=segment.serviceDay==='2026-12-06'?priorDayLocation(set):null;
+    const origin=segment.serviceDay==='2026-12-06'?prior?.station:
+      trainContext.byNo.get(set.normalSequence[0])?.stops?.[0]?.s;
+    if(!origin)continue;
+    const grade=trainContext.byNo.get(set.normalSequence[0])?.grade;
+    if(!set.normalSequence.every(no=>trainContext.byNo.get(no)?.grade===grade))continue;
+    const trips=[];
+    for(const no of set.normalSequence){
+      if(treatments[no]&&!treatments[no].startsWith('shortened_'))continue;
+      const train=trainContext.byNo.get(no),part=activePartial[no],stops=part?
+        (part.kind==='prefix'?train.stops.slice(0,part.stops.length):
+          train.stops.slice(-part.stops.length)):train.stops;
+      trips.push({no,from:stops[0].s,to:stops.at(-1).s,
+        depart:serviceMinute(stops[0].dep||stops[0].arr),
+        arrive:serviceMinute(stops.at(-1).arr||stops.at(-1).dep)});
+    }
+    trips.sort((a,b)=>a.depart-b.depart);
+    let station=origin,available=-Infinity,valid=true;
+    for(const trip of trips){
+      if(trip.from!==station||trip.depart-available<5||trip.arrive<trip.depart){valid=false;break}
+      station=trip.to;available=trip.arrive;
+    }
+    if(valid)fleets.push({id:set.id,grade,origin,trips});
+  }
+  const pairOptions=[];
+  for(const first of crossFirsts)for(const second of crossSeconds){
+    if(first.no===second.no||first.to!==second.from||first.from!==second.to||
+      !turnbacks.has(first.to)||
+      trainContext.byNo.get(first.no)?.grade!==trainContext.byNo.get(second.no)?.grade)continue;
+    const a=trainContext.byNo.get(first.no),b=trainContext.byNo.get(second.no);
+    const depart=serviceMinute(a.stops[0].dep||a.stops[0].arr),
+      arrive=serviceMinute(first.arrival),leave=serviceMinute(second.departure),
+      finish=serviceMinute(b.stops.at(-1).arr||b.stops.at(-1).dep);
+    if(![depart,arrive,leave,finish].every(Number.isFinite)||depart>=arrive||
+      leave-arrive<5||finish<=leave||
+      (segment.serviceDay==='2026-12-05'&&depart<serviceMinute('18:20')))continue;
+    const sameService=a.stops[0].s===b.stops.at(-1).s&&
+      a.stops.at(-1).s===b.stops[0].s;
+    // Preserve passenger running time, rather than counting closely spaced
+    // stations. This favors the longer intact side when both are operable.
+    pairOptions.push({first,second,depart,arrive,leave,finish,
+      grade:a.grade,weight:(arrive-depart)+(finish-leave)+(sameService?5:0),sameService});
+  }
+  pairOptions.sort((a,b)=>b.weight-a.weight||Number(b.sameService)-Number(a.sameService)||
+    a.finish-b.finish||a.depart-b.depart);
+  if(segment.serviceDay==='2026-12-05'){
+    // Where a formal consist is absent, two completed, non-overlapping
+    // opposite trips of the same service establish one vehicle at its home
+    // terminal. Never count one completed trip as two different vehicles.
+    const completed=segment.treatments.filter(row=>row.disposition==='completed')
+      .map(row=>trainContext.byNo.get(row.trainKey.split(':')[1]))
+      .filter(train=>train&&!confirmed.has(String(train.no)));
+    const usedCompleted=new Set(),usedRoutes=new Set();
+    for(const pair of pairOptions){
+      const first=trainContext.byNo.get(pair.first.no),origin=pair.first.from,
+        destination=first.stops.at(-1).s;
+      const key=`${pair.grade}|${origin}|${destination}`;
+      if(usedRoutes.has(key))continue;
+      usedRoutes.add(key);
+      const outward=completed.filter(train=>train.grade===pair.grade&&
+        train.stops[0].s===origin&&train.stops.at(-1).s===destination&&
+        !usedCompleted.has(String(train.no)));
+      const homeward=completed.filter(train=>train.grade===pair.grade&&
+        train.stops[0].s===destination&&train.stops.at(-1).s===origin&&
+        !usedCompleted.has(String(train.no)))
+        .sort((a,b)=>serviceMinute(b.stops.at(-1).arr)-serviceMinute(a.stops.at(-1).arr));
+      let source=null;
+      for(const back of homeward){
+        const backDepart=serviceMinute(back.stops[0].dep),
+          backArrive=serviceMinute(back.stops.at(-1).arr);
+        if(backArrive+5>pair.depart||backArrive>=serviceMinute('18:20'))continue;
+        for(const out of outward){
+          const outArrive=serviceMinute(out.stops.at(-1).arr);
+          if(outArrive+5>backDepart)continue;
+          const departedAgain=[...trainContext.byNo.values()].some(train=>
+            train.grade===pair.grade&&train.stops[0].s===origin&&
+            train.stops.at(-1).s===destination&&
+            ![String(out.no),String(pair.first.no)].includes(String(train.no))&&
+            serviceMinute(train.stops[0].dep)>backArrive&&
+            serviceMinute(train.stops[0].dep)<serviceMinute('18:20'));
+          if(departedAgain)continue;
+          source=[out,back];break;
+        }
+        if(source)break;
+      }
+      if(!source)continue;
+      const [out,back]=source;
+      usedCompleted.add(String(out.no));usedCompleted.add(String(back.no));
+      fleets.push({id:`reconstructed:${out.no}/${back.no}`,grade:pair.grade,origin,
+        reconstructed:true,trips:[out,back].map(train=>({no:String(train.no),
+          from:train.stops[0].s,to:train.stops.at(-1).s,
+          depart:serviceMinute(train.stops[0].dep),
+          arrive:serviceMinute(train.stops.at(-1).arr)}))});
+    }
+  }else for(const stock of reconstructedStock)
+    fleets.push({id:stock.id,grade:stock.grade,origin:stock.station,
+      reconstructed:true,trips:[]});
+  const crossUsed=new Set();
+  for(const pair of pairOptions){
+    const {first,second,depart,arrive,leave,finish}=pair;
+    if(crossUsed.has(first.no)||crossUsed.has(second.no)||!eligible(first.no)||!eligible(second.no))continue;
+    for(const fleet of fleets){
+      if(fleet.grade!==pair.grade)continue;
+      const ordered=[...fleet.trips].sort((a,b)=>a.depart-b.depart);
+      let at=fleet.origin,available=-Infinity,nextDeparture=Infinity,slot=false;
+      for(const trip of [...ordered,{from:null,depart:Infinity}]){
+        nextDeparture=trip.depart;
+        if(at===first.from&&depart-available>=5&&nextDeparture-finish>=5){slot=true;break}
+        if(trip.from===null)break;
+        at=trip.to;available=trip.arrive;
+      }
+      if(!slot)continue;
+      const before=[treatments[first.no],activePartial[first.no],
+        treatments[second.no],activePartial[second.no]];
+      const oldPrefix=prefix.get(first.no),oldSuffix=suffix.get(second.no);
+      prefix.set(first.no,first);suffix.set(second.no,second);
+      treatments[first.no]='shortened_prefix';activePartial[first.no]={from:first.from,to:first.to,
+        stops:first.retainedStops,kind:'prefix'};
+      treatments[second.no]='shortened_suffix';activePartial[second.no]={from:second.from,to:second.to,
+        stops:second.retainedStops,kind:'suffix'};
+      const addedConflicts=berthConflicts().filter(key=>!baselineBerthConflicts.has(key));
+      if(addedConflicts.length){
+        treatments[first.no]=before[0];treatments[second.no]=before[2];
+        if(before[1])activePartial[first.no]=before[1];else delete activePartial[first.no];
+        if(before[3])activePartial[second.no]=before[3];else delete activePartial[second.no];
+        if(oldPrefix)prefix.set(first.no,oldPrefix);else prefix.delete(first.no);
+        if(oldSuffix)suffix.set(second.no,oldSuffix);else suffix.delete(second.no);
+        continue;
+      }
+      fleet.trips.push({no:first.no,from:first.from,to:first.to,depart,arrive},
+        {no:second.no,from:second.from,to:second.to,depart:leave,arrive:finish});
+      crossUsed.add(first.no);crossUsed.add(second.no);
+      crossReassignments.push({vehicle:fleet.id,first:first.no,second:second.no,
+        origin:first.from,turnback:first.to,arrival:first.arrival,departure:second.departure});
+      break;
+    }
+  }
+  // Augment two already valid round trips with one more. The original
+  // consist boundaries are not sacred: swapping the return train numbers can
+  // let three vehicles each make a legal round trip where two fixed pairs
+  // left an outbound and inbound train cancelled.
+  const activePairs=[];
+  for(const plan of optimizedConsists){
+    const operated=plan.actions.filter(row=>row.status!=='cancelled');
+    const first=operated.find(row=>row.status==='shortened_prefix');
+    const second=operated.find(row=>row.status==='shortened_suffix');
+    if(operated.length===2&&first&&second)
+      activePairs.push({vehicle:plan.id,first:first.no,second:second.no,kind:'confirmed'});
+  }
+  for(const row of crossReassignments)
+    activePairs.push({vehicle:row.vehicle,first:row.first,second:row.second,kind:'cross'});
+  const pairVehicle=id=>fleets.find(fleet=>fleet.id===id);
+  const pairShape=row=>{
+    const first=prefix.get(row.first),second=suffix.get(row.second);
+    return first&&second?{origin:first.from,terminal:first.to,
+      grade:trainContext.byNo.get(row.first)?.grade}:null;
+  };
+  const fitPair=(fleet,part)=>{
+    if(fleet.grade!==part.grade)return false;
+    let station=fleet.origin,available=-Infinity;
+    for(const trip of [...fleet.trips].sort((a,b)=>a.depart-b.depart)
+      .concat([{from:null,depart:Infinity}])){
+      if(station===part.first.from&&part.depart-available>=5&&trip.depart-part.finish>=5){
+        fleet.trips.push({no:part.first.no,from:part.first.from,to:part.first.to,
+          depart:part.depart,arrive:part.arrive},
+        {no:part.second.no,from:part.second.from,to:part.second.to,
+          depart:part.leave,arrive:part.finish});
+        return true;
+      }
+      if(trip.from===null)break;
+      station=trip.to;available=trip.arrive;
+    }
+    return false;
+  };
+  const paired=(first,second)=>{
+    if(first.to!==second.from||first.from!==second.to||first.no===second.no)return null;
+    const a=trainContext.byNo.get(first.no),b=trainContext.byNo.get(second.no);
+    if(a?.grade!==b?.grade)return null;
+    const depart=serviceMinute(a.stops[0].dep||a.stops[0].arr),
+      arrive=serviceMinute(first.arrival),leave=serviceMinute(second.departure),
+      finish=serviceMinute(b.stops.at(-1).arr||b.stops.at(-1).dep);
+    return [depart,arrive,leave,finish].every(Number.isFinite)&&
+      depart<arrive&&leave-arrive>=5&&finish>leave?
+      {first,second,depart,arrive,leave,finish,grade:a.grade}:null;
+  };
+  augment:for(let ai=0;ai<activePairs.length;ai++)for(let bi=ai+1;bi<activePairs.length;bi++){
+    const a=activePairs[ai],b=activePairs[bi],shape=pairShape(a),other=pairShape(b);
+    if(!shape||!other||shape.origin!==other.origin||shape.terminal!==other.terminal||
+      shape.grade!==other.grade||!pairVehicle(a.vehicle)||!pairVehicle(b.vehicle))continue;
+    for(const extraFirst of crossFirsts.filter(row=>eligible(row.no)&&row.from===shape.origin&&
+      row.to===shape.terminal&&trainContext.byNo.get(row.no)?.grade===shape.grade))
+      for(const extraSecond of crossSeconds.filter(row=>eligible(row.no)&&
+        row.from===shape.terminal&&row.to===shape.origin&&
+        trainContext.byNo.get(row.no)?.grade===shape.grade)){
+        const firsts=[prefix.get(a.first),prefix.get(b.first),extraFirst],
+          seconds=[suffix.get(a.second),suffix.get(b.second),extraSecond];
+        if(firsts.some(row=>!row)||seconds.some(row=>!row))continue;
+        const oldNos=new Set([a.first,a.second,b.first,b.second]);
+        for(const order of [[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]]){
+          const pairs=firsts.map((first,index)=>paired(first,seconds[order[index]]));
+          if(pairs.some(row=>!row))continue;
+          const copies=fleets.map(fleet=>({...fleet,
+            trips:fleet.trips.filter(trip=>!oldNos.has(trip.no))}));
+          const assigned=[];
+          const assign=index=>{
+            if(index===pairs.length)return true;
+            for(const fleet of copies){
+              const oldLength=fleet.trips.length;
+              if(!fitPair(fleet,pairs[index]))continue;
+              assigned[index]=fleet.id;
+              if(assign(index+1))return true;
+              fleet.trips.length=oldLength;
+            }
+            return false;
+          };
+          if(!assign(0))continue;
+          const changed=new Set([...oldNos,extraFirst.no,extraSecond.no]);
+          const saved=[...changed].map(no=>[no,treatments[no],activePartial[no],
+            prefix.get(no),suffix.get(no)]);
+          for(const no of oldNos){
+            treatments[no]='cancelled';delete activePartial[no];
+          }
+          for(const pair of pairs){
+            treatments[pair.first.no]='shortened_prefix';
+            activePartial[pair.first.no]={from:pair.first.from,to:pair.first.to,
+              stops:pair.first.retainedStops,kind:'prefix'};prefix.set(pair.first.no,pair.first);
+            treatments[pair.second.no]='shortened_suffix';
+            activePartial[pair.second.no]={from:pair.second.from,to:pair.second.to,
+              stops:pair.second.retainedStops,kind:'suffix'};suffix.set(pair.second.no,pair.second);
+          }
+          if(berthConflicts().some(key=>!baselineBerthConflicts.has(key))){
+            for(const [no,status,part,p,s] of saved){
+              if(status)treatments[no]=status;else delete treatments[no];
+              if(part)activePartial[no]=part;else delete activePartial[no];
+              if(p)prefix.set(no,p);else prefix.delete(no);
+              if(s)suffix.set(no,s);else suffix.delete(no);
+            }
+            continue;
+          }
+          for(let index=0;index<fleets.length;index++)fleets[index].trips=copies[index].trips;
+          for(const old of [a,b]){
+            if(old.kind==='confirmed'){
+              const index=optimizedConsists.findIndex(row=>row.id===old.vehicle);
+              if(index>=0)optimizedConsists.splice(index,1);
+            }else{
+              const index=crossReassignments.findIndex(row=>row.vehicle===old.vehicle&&
+                row.first===old.first&&row.second===old.second);
+              if(index>=0)crossReassignments.splice(index,1);
+            }
+          }
+          for(const [index,pair] of pairs.entries())crossReassignments.push({
+            vehicle:assigned[index],first:pair.first.no,second:pair.second.no,
+            origin:pair.first.from,turnback:pair.first.to,
+            arrival:pair.first.arrival,departure:pair.second.departure});
+          break augment;
+        }
+      }
+  }
+  const vehicleJourneys=Object.fromEntries(fleets.map(fleet=>{
+    const ordered=[...fleet.trips].sort((a,b)=>a.depart-b.depart);
+    return [fleet.id,{station:ordered.at(-1)?.to||fleet.origin,
+      originalOrigin:fleet.reconstructed?fleet.origin:trainContext.byNo.get(
+        segment.affectedConsists.find(set=>set.id===fleet.id).normalSequence[0]).stops[0].s,
+      operated:ordered.length}];
+  }));
+  const vehicleTimelines=Object.fromEntries(fleets.map(fleet=>[fleet.id,{
+    origin:fleet.origin,grade:fleet.grade,reconstructed:!!fleet.reconstructed,
+    trips:[...fleet.trips].sort((a,b)=>a.depart-b.depart)}]));
+  if(segment.serviceDay==='2026-12-05')for(const fleet of fleets.filter(row=>row.reconstructed&&
+    crossReassignments.some(pair=>pair.vehicle===row.id)))
+    reconstructedStock.push({id:fleet.id,grade:fleet.grade,
+      station:vehicleJourneys[fleet.id].station});
   const finalBerthConflict=berthConflicts().find(key=>!baselineBerthConflicts.has(key));
   if(finalBerthConflict)throw new Error(`Overlapping turnback berth ${segment.serviceDay}:${finalBerthConflict}`);
   for(const row of segment.treatments){
@@ -280,9 +602,11 @@ for(const segment of report.segments){
   const counts=Object.fromEntries([...new Set(Object.values(treatments))].map(status=>
     [status,Object.values(treatments).filter(value=>value===status).length]));
   dates[segment.serviceDay]={treatments,partial:activePartial,counts,auditCounts:segment.treatmentCounts,
-    approvedPairs:selectedPairs.filter(pair=>activePartial[pair.first.no]&&activePartial[pair.second.no])
+    approvedPairs:selectedPairs.filter(pair=>activePartial[pair.first.no]&&activePartial[pair.second.no]&&
+      !crossReassignments.some(row=>row.first===pair.first.no||row.second===pair.second.no))
       .map(pair=>[pair.first.no,pair.second.no]),optimizedConsists,
     inferredTurnbacks,
+    crossReassignments,vehicleJourneys,vehicleTimelines,
     preexistingBerthConflicts:[...baselineBerthConflicts]};
   if(segment.serviceDay==='2026-12-05')dates[segment.serviceDay].dayEndDefects=
     segment.affectedConsists.flatMap(set=>{

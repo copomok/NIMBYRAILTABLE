@@ -137,20 +137,20 @@ test('폭우 Shadow 전수 검토표는 날짜별 상태와 부분 운행 후보
   const plan=context.NIMBI_INCIDENT.rainPlan;
   assert.equal(plan.from,'2026-12-05T18:20:00+09:00');
   assert.equal(plan.status,'operational');
-  assert.equal(Object.keys(plan.dates['2026-12-05'].partial).length,24);
-  assert.equal(Object.keys(plan.dates['2026-12-06'].partial).length,12);
-  assert.equal(plan.dates['2026-12-05'].approvedPairs.length,6);
+  assert.equal(Object.keys(plan.dates['2026-12-05'].partial).length,36);
+  assert.equal(Object.keys(plan.dates['2026-12-06'].partial).length,28);
+  assert.equal(plan.dates['2026-12-05'].approvedPairs.length,5);
   assert.equal(plan.dates['2026-12-06'].approvedPairs.length,3);
-  assert.equal(Object.values(plan.dates).reduce((sum,row)=>sum+Object.keys(row.partial).length,0),36);
+  assert.equal(Object.values(plan.dates).reduce((sum,row)=>sum+Object.keys(row.partial).length,0),64);
   assert.equal(Object.values(plan.dates).reduce((sum,row)=>sum+
-    Object.values(row.treatments).filter(status=>!status.startsWith('shortened_')).length,0),146);
+    Object.values(row.treatments).filter(status=>!status.startsWith('shortened_')).length,0),116);
   assert.equal(plan.dates['2026-12-05'].inferredTurnbacks.length,4);
   assert.equal(plan.dates['2026-12-06'].inferredTurnbacks.length,3);
   assert.ok(plan.dates['2026-12-05'].inferredTurnbacks.some(row=>
     row.first==='1016'&&row.second==='1017'&&row.origin==='부산'));
   assert.ok(plan.dates['2026-12-06'].inferredTurnbacks.some(row=>
     row.first==='1002'&&row.second==='1005'&&row.vehicle==='in_progress:1016'));
-  assert.equal(plan.dates['2026-12-06'].counts.cancelled_vehicle_link,85);
+  assert.equal(plan.dates['2026-12-06'].counts.cancelled_vehicle_link,79);
   assert.equal(plan.dates['2026-12-05'].dayEndDefects.length,10);
   assert.equal(plan.dates['2026-12-06'].optimizedConsists.find(row=>row.id==='행신 3')?.operated,6);
   const priorEnd=plan.dates['2026-12-05'].dayEndDefects.find(row=>row.id==='행신 1')?.end;
@@ -160,7 +160,7 @@ test('폭우 Shadow 전수 검토표는 날짜별 상태와 부분 운행 후보
   assert.equal(plan.dates['2026-12-05'].treatments['120'],'shortened_prefix');
   assert.equal(plan.dates['2026-12-05'].treatments['1424'],'shortened_prefix');
   assert.equal(plan.dates['2026-12-05'].treatments['1366'],'shortened_suffix');
-  assert.equal(plan.dates['2026-12-06'].treatments['1351'],'cancelled');
+  assert.equal(plan.dates['2026-12-06'].treatments['1351'],'shortened_prefix');
   assert.equal(plan.dates['2026-12-06'].treatments['1357'],undefined);
   assert.equal(plan.dates['2026-12-06'].treatments['1405'],'shortened_suffix');
   const page=fs.readFileSync(new URL('../index.html',import.meta.url),'utf8');
@@ -192,6 +192,19 @@ test('확정 단축 열차는 원본 시간표를 보존하면서 위치·조회
   assert.equal(planContext.NIMBI_RAIN_PLAN,undefined);
   assert.equal(train.stops,original);
   assert.equal(train.dest,'대전');
+});
+
+test('원래 통과하던 역에서 단축 출발할 때도 출발 시각을 유지한다',()=>{
+  const api=runtime('2026-12-06T00:30:00+09:00').api;
+  const part=api.rainPlan.dates['2026-12-05'].partial['1198'];
+  const stops=[{s:'대전',arr:'0:18',dep:'0:19'},
+    ...part.stops.map((s,index)=>({s,arr:index===0?'0:41':'1:00',dep:null}))];
+  const effective=api.effectiveStops({no:'1198',stops},'2026-12-05',
+    new Date('2026-12-06T00:30:00+09:00'));
+  assert.equal(effective[0].s,'북청주');
+  assert.equal(effective[0].arr,null);
+  assert.equal(effective[0].dep,'0:41');
+  assert.equal(stops[1].dep,null);
 });
 
 test('사고 영업일 종료 뒤에는 임시 계획을 로드하지 않고 공지만 보존한다', () => {
@@ -282,10 +295,10 @@ test('경부선 폭우 공지는 조정 열차 전편을 이미지와 CSV로 첨
   const listed=[...csv.matchAll(/^"(2026-12-0[56])","(\d+)"/gm)].map(match=>`${match[1]}:${match[2]}`).sort();
   const expected=Object.entries(plan.dates).flatMap(([day,row])=>
     Object.keys(row.treatments).map(no=>`${day}:${no}`)).sort();
-  assert.equal(listed.length,182);
+  assert.equal(listed.length,180);
   assert.deepEqual(listed,expected);
   const imageRows=[];
-  for(const [day,pages] of [['20261205',2],['20261206',5]])for(let page=1;page<=pages;page++){
+  for(const [day,pages] of [['20261205',2],['20261206',4]])for(let page=1;page<=pages;page++){
     const file=`20261205-06-rain-adjustments-${day}-${page}.svg`;
     assert.ok(notice.body.includes(file),`공지 첨부 누락: ${file}`);
     const svg=fs.readFileSync(new URL(`../assets/notices/${file}`,import.meta.url),'utf8');
@@ -316,4 +329,48 @@ test('장거리 남측 단축 왕복은 실제 차량 한 편성씩 이어서 �
       assert.ok((dh*60+dm+(dh<4?1440:0))-(ah*60+am+(ah<4?1440:0))>=5);
     }
   }
+});
+
+test('편성 재배정은 회차역·시각·차량 위치를 이어서 무궁화·새마을 운행을 보존한다',()=>{
+  const plan=runtime('2026-12-05T18:20:00+09:00').api.rainPlan;
+  const fifth=plan.dates['2026-12-05'],sixth=plan.dates['2026-12-06'];
+  for(const [day,row] of Object.entries(plan.dates)){
+    const used=new Set();
+    for(const [vehicle,timeline] of Object.entries(row.vehicleTimelines)){
+      let station=timeline.origin,available=-Infinity;
+      for(const trip of timeline.trips){
+        assert.equal(trip.from,station,`${day}:${vehicle}:${trip.no} 차량 위치`);
+        assert.ok(trip.depart-available>=5,`${day}:${vehicle}:${trip.no} 회차시간`);
+        assert.ok(trip.arrive>=trip.depart,`${day}:${vehicle}:${trip.no} 시각`);
+        assert.ok(!used.has(trip.no),`${day}:${trip.no} 중복 배정`);
+        used.add(trip.no);station=trip.to;available=trip.arrive;
+      }
+      if(timeline.reconstructed){
+        assert.equal(station,timeline.origin,`${day}:${vehicle} 기점 복귀`);
+        assert.equal(timeline.trips.length%2,0,`${day}:${vehicle} 여객 운행 짝수`);
+      }
+    }
+    for(const pair of row.crossReassignments){
+      assert.equal(row.partial[pair.first].from,pair.origin);
+      assert.equal(row.partial[pair.first].to,pair.turnback);
+      assert.equal(row.partial[pair.second].from,pair.turnback);
+      assert.equal(row.partial[pair.second].to,pair.origin);
+      assert.ok(row.vehicleTimelines[pair.vehicle].trips.some(trip=>trip.no===pair.first));
+      assert.ok(row.vehicleTimelines[pair.vehicle].trips.some(trip=>trip.no===pair.second));
+    }
+  }
+  assert.ok(fifth.crossReassignments.some(row=>row.first==='1195'&&row.second==='1198'&&
+    row.turnback==='북청주'));
+  assert.equal(fifth.partial['1195'].from,'한강로');
+  assert.equal(fifth.partial['1195'].to,'북청주');
+  assert.equal(fifth.partial['1197'].from,'대전');
+  assert.equal(fifth.partial['1197'].to,'영덕');
+  assert.ok(fifth.crossReassignments.some(row=>row.first==='1305'&&row.second==='1366'&&
+    row.turnback==='회덕'));
+  assert.ok(fifth.crossReassignments.some(row=>row.first==='1363'&&row.second==='1306'&&
+    row.turnback==='회덕'));
+  assert.ok(sixth.crossReassignments.some(row=>row.first==='1301'&&row.second==='1304'&&
+    row.turnback==='회덕'));
+  assert.ok(sixth.crossReassignments.some(row=>row.first==='1302'&&row.second==='1303'&&
+    row.turnback==='영동'));
 });
