@@ -43,6 +43,7 @@ const segmentReports=segments.map(({serviceDay,from,to})=>{
     partialCandidates:result.partialCandidates.map(row=>({...row,trainKey:`${serviceDay}:${row.no}`})),
     farSideCandidates:result.farSideCandidates.map(row=>({...row,trainKey:`${serviceDay}:${row.no}`})),
     rotationCompatiblePartialPairs:result.rotationCompatiblePartialPairs,
+    affectedConsists:result.affectedConsists,turnbackCandidates:result.turnbackCandidates,
     treatments,treatmentCounts,
     restrictedTrainKeys:restricted.map(row=>`${serviceDay}:${row.no}`),
     approachingTrainKeys:restricted.filter(row=>row.closureEntry.state==='approaching_blocked_leg').map(row=>`${serviceDay}:${row.no}`),

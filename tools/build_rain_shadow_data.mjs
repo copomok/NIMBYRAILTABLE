@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import vm from 'node:vm';
+import {optimizeIncidentRotation} from '../js/shared/nimbi_incident_rotation.mjs';
 
 // Reproducible, dated operational overlay. The full timetable stays untouched.
 const report=JSON.parse(execFileSync(process.execPath,[new URL('./incident_rain_shadow.mjs',import.meta.url).pathname],
@@ -19,7 +20,9 @@ for(const name of [
   'nimbi_nyongwon_20261027_stations','nimbi_global_schedule_revision','nimbi_20261030_revision'
 ])vm.runInContext(fs.readFileSync(new URL(`../data/${name}.js`,import.meta.url),'utf8'),trainContext);
 vm.runInContext('globalThis.byNo=new Map(ALL_TRAINS.map(train=>[String(train.no),train]))',trainContext);
-const serviceMinute=value=>{const [hour,minute]=String(value).split(':').map(Number);return hour*60+minute};
+const serviceMinute=value=>{const match=String(value||'').match(/^(\d{1,2}):(\d{2})$/);
+  if(!match||Number(match[2])>59)return NaN;
+  const n=Number(match[1])*60+Number(match[2]);return n<240?n+1440:n};
 function terminalPlatform(no,station,role){
   const train=trainContext.byNo.get(no),stop=train?.stops?.find(row=>row.s===station);
   const actual=Number(platforms.byNo[no]?.[station]||stop?.p);
@@ -32,6 +35,26 @@ function terminalPlatform(no,station,role){
     entry?.l?.some(line=>line.includes('서울-대전 무궁화호'))&&
     [train.stops[0]?.s,train.stops.at(-1)?.s].sort().join('-')==='대전-서울')return expected;
   return null;
+}
+function priorDayLocation(set){
+  const prior=dates['2026-12-05'];
+  if(!prior)return null;
+  const origin=trainContext.byNo.get(set.normalSequence[0])?.stops?.[0]?.s;
+  let station=origin,at=-Infinity,operated=0;
+  for(const no of set.normalSequence){
+    const status=prior.treatments[no];
+    if(status==='held_at_safe_limit')return null;
+    if(status&&!status.startsWith('shortened_'))continue;
+    const train=trainContext.byNo.get(no),part=prior.partial[no];
+    const stops=part?(part.kind==='prefix'?train.stops.slice(0,part.stops.length):
+      train.stops.slice(-part.stops.length)):train.stops;
+    const first=stops[0],last=stops.at(-1),depart=serviceMinute(first.dep||first.arr),
+      arrive=serviceMinute(last.arr||last.dep);
+    if(station!==first.s||!Number.isFinite(depart)||!Number.isFinite(arrive)||
+      arrive<depart||depart-at<5)return null;
+    station=last.s;at=arrive;operated++;
+  }
+  return {station,originalOrigin:origin,operated};
 }
 for(const segment of report.segments){
   const prefix=new Map(segment.partialCandidates.map(row=>[row.no,row]));
@@ -78,12 +101,123 @@ for(const segment of report.segments){
         row.disposition==='held_location_review'?'held_at_safe_limit':
         row.disposition==='normal_pending_vehicle_link'?'cancelled_vehicle_link':'cancelled'];
     }));
-  if(Object.keys(treatments).length!==segment.treatments.length-(segment.treatmentCounts.normal||0)-(segment.treatmentCounts.completed||0))
-    throw new Error('Duplicate or missing train dispositions');
+  const raw=new Map(segment.treatments.map(row=>[row.trainKey.split(':')[1],row.disposition]));
+  const turnbacks=new Set(Object.values(segment.turnbackCandidates).flat().map(row=>row.stationId));
+  const cutByNo=new Map([...prefix.values(),...suffix.values()].map(row=>[row.no,row]));
+  const optimizedConsists=[];
+  const berthConflicts=()=>{
+    const berths=[];
+    for(const [no,part] of Object.entries(activePartial)){
+      const candidate=part.kind==='prefix'?prefix.get(no):suffix.get(no);
+      const station=part.kind==='prefix'?part.to:part.from;
+      const role=part.kind==='prefix'?'arrival':'departure';
+      const platform=terminalPlatform(no,station,role),at=serviceMinute(role==='arrival'?candidate?.arrival:candidate?.departure);
+      if(!platform||!Number.isFinite(at))throw new Error(`Unverified partial terminal ${no}:${station}`);
+      berths.push({no,station,platform,at});
+    }
+    const conflicts=[];
+    for(let i=0;i<berths.length;i++)for(let j=i+1;j<berths.length;j++){
+      const a=berths[i],b=berths[j];
+      if(a.station===b.station&&a.platform===b.platform&&Math.abs(a.at-b.at)<5)
+        conflicts.push(`${a.station}:${[a.no,b.no].sort().join('/')}`);
+    }
+    return conflicts;
+  };
+  const baselineBerthConflicts=new Set(berthConflicts());
+  const proposals=[];
+  for(const set of segment.affectedConsists){
+    const prior=segment.serviceDay==='2026-12-06'?priorDayLocation(set):null;
+    if(segment.serviceDay==='2026-12-06'&&!prior){
+      for(const no of set.normalSequence){
+        treatments[no]='cancelled_vehicle_link';delete activePartial[no];
+      }
+      continue;
+    }
+    const trips=set.normalSequence.map(no=>{
+      const train=trainContext.byNo.get(no),first=train?.stops?.[0],last=train?.stops?.at(-1);
+      if(!first||!last)throw new Error(`Missing consist train ${set.id}:${no}`);
+      const original={from:first.s,to:last.s,depart:first.dep||first.arr,arrive:last.arr||last.dep};
+      const disposition=raw.get(no),restricted=['shortened_prefix_candidate','shortened_suffix_candidate',
+        'cancelled_candidate','held_location_review'].includes(disposition);
+      const mustOperate=segment.serviceDay==='2026-12-05'&&
+        serviceMinute(original.depart)<serviceMinute('18:20');
+      const options=[];
+      if(!restricted)options.push({status:'normal',operated:true,...original});
+      for(const [kind,candidate,role] of [['prefix',prefix.get(no),'arrival'],['suffix',suffix.get(no),'departure']]){
+        if(!restricted||!candidate?.safePath)continue;
+        const station=kind==='prefix'?candidate.to:candidate.from;
+        if(!turnbacks.has(station)||!terminalPlatform(no,station,role))continue;
+        options.push({status:`shortened_${kind}`,operated:true,
+          from:candidate.from,to:candidate.to,
+          depart:kind==='prefix'?original.depart:candidate.departure,
+          arrive:kind==='prefix'?candidate.arrival:original.arrive});
+      }
+      if(!mustOperate&&disposition!=='completed')options.push({status:'cancelled',operated:false});
+      return {no,normal:original,options,mustOperate};
+    });
+    const plan=optimizeIncidentRotation({id:set.id,trips,startingStation:prior?.station});
+    if(!plan){
+      if(prior&&prior.station!==trips[0].normal.from)for(const no of set.normalSequence){
+        treatments[no]='cancelled_vehicle_link';delete activePartial[no];
+      }
+      continue;
+    }
+    const baseline=prior&&prior.station!==trips[0].normal.from?0:
+      set.normalSequence.filter(no=>!treatments[no]||treatments[no].startsWith('shortened_')).length;
+    if(plan.operated<baseline)continue;
+    proposals.push({set,plan,prior,gain:plan.operated-baseline});
+  }
+  proposals.sort((a,b)=>b.gain-a.gain||b.plan.operated-a.plan.operated);
+  for(const {set,plan,prior} of proposals){
+    const before=set.normalSequence.map(no=>[no,treatments[no],activePartial[no]]);
+    for(const action of plan.actions){
+      const no=action.no,disposition=raw.get(no),status=action.status;
+      if(status==='normal'){delete treatments[no];delete activePartial[no];continue;}
+      if(status.startsWith('shortened_')){
+        const candidate=status==='shortened_prefix'?prefix.get(no):suffix.get(no);
+        if(!candidate||!cutByNo.has(no))throw new Error(`Missing verified cut ${no}`);
+        treatments[no]=status;
+        activePartial[no]={from:candidate.from,to:candidate.to,stops:candidate.retainedStops,
+          kind:status.slice('shortened_'.length)};
+      }else{
+        treatments[no]=disposition==='normal_pending_vehicle_link'||disposition==='normal'?
+          'cancelled_vehicle_link':disposition==='held_location_review'?'held_at_safe_limit':'cancelled';
+        delete activePartial[no];
+      }
+    }
+    if(berthConflicts().some(key=>!baselineBerthConflicts.has(key))){
+      for(const [no,status,partial] of before){
+        if(status)treatments[no]=status;else delete treatments[no];
+        if(partial)activePartial[no]=partial;else delete activePartial[no];
+      }
+      if(prior&&prior.station!==trainContext.byNo.get(set.normalSequence[0]).stops[0].s)
+        for(const no of set.normalSequence){treatments[no]='cancelled_vehicle_link';delete activePartial[no]}
+      continue;
+    }
+    optimizedConsists.push({id:set.id,origin:plan.origin,finalStation:plan.finalStation,
+      operated:plan.operated,actions:plan.actions});
+  }
+  const finalBerthConflict=berthConflicts().find(key=>!baselineBerthConflicts.has(key));
+  if(finalBerthConflict)throw new Error(`Overlapping turnback berth ${segment.serviceDay}:${finalBerthConflict}`);
+  for(const row of segment.treatments){
+    const no=row.trainKey.split(':')[1];
+    if(['shortened_prefix_candidate','shortened_suffix_candidate','cancelled_candidate',
+      'held_location_review'].includes(row.disposition)&&!treatments[no])
+      throw new Error(`Unrestricted blocked train ${segment.serviceDay}:${no}`);
+  }
   const counts=Object.fromEntries([...new Set(Object.values(treatments))].map(status=>
     [status,Object.values(treatments).filter(value=>value===status).length]));
   dates[segment.serviceDay]={treatments,partial:activePartial,counts,auditCounts:segment.treatmentCounts,
-    approvedPairs:selectedPairs.map(pair=>[pair.first.no,pair.second.no])};
+    approvedPairs:selectedPairs.filter(pair=>activePartial[pair.first.no]&&activePartial[pair.second.no])
+      .map(pair=>[pair.first.no,pair.second.no]),optimizedConsists,
+    preexistingBerthConflicts:[...baselineBerthConflicts]};
+  if(segment.serviceDay==='2026-12-05')dates[segment.serviceDay].dayEndDefects=
+    segment.affectedConsists.flatMap(set=>{
+      const end=priorDayLocation(set);
+      return end&&end.station===end.originalOrigin&&end.operated%2===0?[]:
+        [{id:set.id,origin:end?.originalOrigin||null,end:end?.station||null,
+          operated:end?.operated??null,reason:!end?'location_unverified':'not_returned_or_odd'}];
+    });
 }
 const payload={id:report.id,line:report.line,between:report.between,from:report.from,to:report.to,
   status:'operational',source:'tools/incident_rain_shadow.mjs',counts:report.counts,dates};
@@ -92,7 +226,8 @@ const q=value=>`"${String(value??'').replace(/"/g,'""')}"`;
 const rows=[['운행일','열차번호','검토 상태','후보 출발역','후보 도착역','비고']];
 for(const segment of report.segments)for(const row of segment.treatments){
   const no=row.trainKey.split(':')[1],partial=dates[segment.serviceDay].partial[no];
-  rows.push([segment.serviceDay,no,dates[segment.serviceDay].treatments[no]||row.disposition,partial?.from||'',partial?.to||'',
+  rows.push([segment.serviceDay,no,dates[segment.serviceDay].treatments[no]||
+    (row.disposition==='normal_pending_vehicle_link'?'normal_verified_vehicle_link':row.disposition),partial?.from||'',partial?.to||'',
     partial?`실운행 단축: ${partial.from}→${partial.to}`:'']);
 }
 const csv='\ufeff'+rows.map(row=>row.map(q).join(',')).join('\n')+'\n';

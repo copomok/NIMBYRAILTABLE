@@ -77,11 +77,17 @@ const affectedWithWindow = affected.map(row => ({ ...row, incidentWindow: classi
   closureEntry: assessIncidentEntry(byNo.get(row.no),row,incident) }));
 const partialCandidates=affectedWithWindow.flatMap(row=>{
   const candidate=proposeShortenedPrefix(byNo.get(row.no),row,incident);
-  return candidate?[{...candidate,retainedStops:candidate.retainedStops.map(stop=>stop.s)}]:[];
+  if(!candidate)return [];
+  const train=byNo.get(row.no),cut={...train,stops:train.stops.slice(0,candidate.retainedStops.length)};
+  return [{...candidate,retainedStops:candidate.retainedStops.map(stop=>stop.s),
+    safePath:classifyTrain(cut,blocked,corridors,relevantLines,ingameRoutes.lines).status==='unaffected'}];
 });
 const farSideCandidates=affectedWithWindow.flatMap(row=>{
   const candidate=proposeShortenedSuffix(byNo.get(row.no),row,incident);
-  return candidate?[{...candidate,retainedStops:candidate.retainedStops.map(stop=>stop.s)}]:[];
+  if(!candidate)return [];
+  const train=byNo.get(row.no),cut={...train,stops:train.stops.slice(-candidate.retainedStops.length)};
+  return [{...candidate,retainedStops:candidate.retainedStops.map(stop=>stop.s),
+    safePath:classifyTrain(cut,blocked,corridors,relevantLines,ingameRoutes.lines).status==='unaffected'}];
 });
 const uncertain = decisions.filter(row => row.status === 'review_required');
 const unaffected = decisions.filter(row => row.status === 'unaffected');

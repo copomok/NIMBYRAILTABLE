@@ -138,18 +138,24 @@ test('폭우 Shadow 전수 검토표는 날짜별 상태와 부분 운행 후보
   assert.equal(plan.from,'2026-12-05T18:20:00+09:00');
   assert.equal(plan.status,'operational');
   assert.equal(Object.keys(plan.dates['2026-12-05'].partial).length,20);
-  assert.equal(Object.keys(plan.dates['2026-12-06'].partial).length,12);
+  assert.equal(Object.keys(plan.dates['2026-12-06'].partial).length,6);
   assert.equal(plan.dates['2026-12-05'].approvedPairs.length,6);
-  assert.equal(plan.dates['2026-12-06'].approvedPairs.length,6);
-  assert.equal(Object.values(plan.dates).reduce((sum,row)=>sum+Object.keys(row.partial).length,0),32);
+  assert.equal(plan.dates['2026-12-06'].approvedPairs.length,3);
+  assert.equal(Object.values(plan.dates).reduce((sum,row)=>sum+Object.keys(row.partial).length,0),26);
   assert.equal(Object.values(plan.dates).reduce((sum,row)=>sum+
-    Object.values(row.treatments).filter(status=>!status.startsWith('shortened_')).length,0),192);
+    Object.values(row.treatments).filter(status=>!status.startsWith('shortened_')).length,0),156);
+  assert.equal(plan.dates['2026-12-06'].counts.cancelled_vehicle_link,85);
+  assert.equal(plan.dates['2026-12-05'].dayEndDefects.length,10);
+  assert.equal(plan.dates['2026-12-06'].optimizedConsists.find(row=>row.id==='행신 3')?.operated,6);
+  const priorEnd=plan.dates['2026-12-05'].dayEndDefects.find(row=>row.id==='행신 1')?.end;
+  assert.equal(plan.dates['2026-12-06'].optimizedConsists.find(row=>row.id==='행신 1')?.origin,priorEnd);
   assert.ok(plan.dates['2026-12-05'].approvedPairs.some(([first,second])=>first==='1269'&&second==='1270'));
   assert.ok(plan.dates['2026-12-06'].approvedPairs.some(([first,second])=>first==='1353'&&second==='1356'));
   assert.equal(plan.dates['2026-12-05'].treatments['120'],'shortened_prefix');
   assert.equal(plan.dates['2026-12-05'].treatments['1424'],'shortened_prefix');
   assert.equal(plan.dates['2026-12-05'].treatments['1366'],'shortened_suffix');
-  assert.equal(plan.dates['2026-12-06'].treatments['1351'],'shortened_prefix');
+  assert.equal(plan.dates['2026-12-06'].treatments['1351'],'cancelled');
+  assert.equal(plan.dates['2026-12-06'].treatments['1357'],undefined);
   assert.equal(plan.dates['2026-12-06'].treatments['1405'],'shortened_suffix');
   const page=fs.readFileSync(new URL('../index.html',import.meta.url),'utf8');
   assert.ok(page.indexOf('nimbi_active_incident_plan.js')<page.indexOf('nimbi_incident_plan.js'));
@@ -270,10 +276,10 @@ test('경부선 폭우 공지는 조정 열차 전편을 이미지와 CSV로 첨
   const listed=[...csv.matchAll(/^"(2026-12-0[56])","(\d+)"/gm)].map(match=>`${match[1]}:${match[2]}`).sort();
   const expected=Object.entries(plan.dates).flatMap(([day,row])=>
     Object.keys(row.treatments).map(no=>`${day}:${no}`)).sort();
-  assert.equal(listed.length,224);
+  assert.equal(listed.length,182);
   assert.deepEqual(listed,expected);
   const imageRows=[];
-  for(const [day,pages] of [['20261205',2],['20261206',6]])for(let page=1;page<=pages;page++){
+  for(const [day,pages] of [['20261205',2],['20261206',5]])for(let page=1;page<=pages;page++){
     const file=`20261205-06-rain-adjustments-${day}-${page}.svg`;
     assert.ok(notice.body.includes(file),`공지 첨부 누락: ${file}`);
     const svg=fs.readFileSync(new URL(`../assets/notices/${file}`,import.meta.url),'utf8');
