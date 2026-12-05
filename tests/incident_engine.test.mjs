@@ -150,7 +150,8 @@ test('실제 시간표 2026-12-05 회인~수한 사고의 전 열차 분류는 �
   assert.equal(report.physicalEvidence[0].verified, true);
   assert.equal(report.physicalEvidence[0].sourceVersion, '9ef9cd8bec9a773e43830e11d07ea7a2f3b1206f4faa7b374e5e08adbbf61530');
   assert.deepEqual(report.physicalEvidence[0].matches[0].sourceTrackIds, [10157, 10159, 10160]);
-  assert.equal(report.publication.allowed, false);
+  assert.equal(report.publication.allowed, true);
+  assert.ok(Object.values(report.publication.checks).every(Boolean));
 });
 
 test('병천역 사고 Dry Run은 근거 없는 열차를 검토 대상으로 남기고 확정하지 않는다', () => {
@@ -167,6 +168,6 @@ test('병천역 사고 Dry Run은 근거 없는 열차를 검토 대상으로 �
   assert.ok(report.conservativeDraft.defects.length);
   assert.equal(report.physicalEvidence[0].verified, false);
   assert.equal(report.physicalEvidence[0].matches[0].kind, 'representative');
-  assert.match(report.publication.reason, /exact in-game track evidence/);
+  assert.equal(report.publication.checks.physicalEdgesVerified, false);
   assert.equal(report.publication.allowed, false);
 });

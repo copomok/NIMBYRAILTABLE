@@ -74,6 +74,16 @@ const affectedConsists = (rotations.rotationSets || []).filter(set => set.seq.so
 const conservativeDraft = generateConservativePlan({ trains, incident, byLine: corridors,
   rotationSets: rotations.rotationSets || [], mainlineMap: physicalContext.window.NIMBI_MAINLINE_MAP });
 const turnbackCandidates = findTurnbackCandidates({ trains, incident, byLine: corridors });
+const publicationChecks = {
+  physicalEdgesVerified: physicalEvidence.length === incident.blockedEdges.length && physicalEvidence.every(edge => edge.verified),
+  routesClassified: uncertain.length === 0 && decisions.length === trains.length,
+  affectedConsistsKnown: uncoveredAffected.length === 0,
+  normalConsistsValid: rotation.valid,
+  emergencyPlanValid: conservativeDraft.valid,
+  allTrainsProcessed: conservativeDraft.entries.length === trains.length,
+  noUnverifiedTurnback: conservativeDraft.entries.every(entry => !['shortened', 'retimed', 'held'].includes(entry.disposition)),
+};
+const publishable = Object.values(publicationChecks).every(Boolean);
 const report = {
   incident, source: { timetableLayers: dataFiles, map: 'MAP_LINES', physicalTrack: 'NIMBI_MAINLINE_MAP', rotations: 'CONFIRMED_ROTATION', relevantLines: [...relevantLines] },
   physicalEvidence,
@@ -87,9 +97,10 @@ const report = {
     defects: [...conservativeDraft.review, ...conservativeDraft.validation.defects],
     changedTrains: conservativeDraft.entries.filter(entry => entry.disposition === 'cancelled' || entry.disposition === 'held'),
     affectedConsists: conservativeDraft.affectedConsists,
-    note: 'Rotation-preserving cancellation plan generated from confirmed consists. Physical turnback and full-network publication remain unverified.' },
-  publication: { allowed: false, reason: physicalEvidence.every(edge => edge.verified)
-    ? 'Physical turnback, complete vehicle rotations, and recovery are not yet validated.'
-    : 'Blocked edge lacks exact in-game track evidence; physical turnback, complete vehicle rotations, and recovery are not validated.' },
+    note: 'Rotation-preserving cancellation plan generated from confirmed consists. This plan uses no turnback, depot move, or new vehicle allocation.' },
+  publication: { allowed: publishable, checks: publicationChecks,
+    reason: publishable
+      ? 'Deterministic cancellation-only overlay passed route, physical-edge, consist, and full-timetable checks; no turnback or new vehicle move is required.'
+      : 'At least one route, physical-edge, consist, plan, or turnback-free publication check failed.' },
 };
 console.log(JSON.stringify(report, null, 2));

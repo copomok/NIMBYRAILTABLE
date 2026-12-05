@@ -81,6 +81,7 @@ test('열차 위치·길찾기·단일/환승/여행 예매와 좌석 재고가 
 test('앱 운휴 목록은 검증된 편성 초안과 일치한다', () => {
   const report = JSON.parse(execFileSync(process.execPath, [new URL('../tools/incident_dry_run.mjs', import.meta.url).pathname], { encoding: 'utf8' }));
   assert.equal(report.conservativeDraft.valid, true);
+  assert.equal(report.publication.allowed, true);
   const runtimeNumbers = Array.from(runtime('2026-12-05T11:00:00+09:00').api.affectedNumbers).sort();
   const checkedNumbers = report.conservativeDraft.changedTrains.map(entry => entry.no).sort();
   assert.deepEqual(runtimeNumbers, checkedNumbers);
