@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
 import { execFileSync } from 'node:child_process';
 import { buildCorridorIndex, blockedLineNames, classifyIncidentWindow, classifyTrain, edgeId, findTurnbackCandidates, generateConservativePlan, physicalEdgeEvidence, proposeShortenedPrefix, resolveLeg, validateConsists, validateEmergencyPlan, validateIncident } from '../js/shared/nimbi_incident_engine.mjs';
 
@@ -53,6 +55,36 @@ test('분기 경로가 모호하면 한 갈래가 차단되어도 열차를 임�
   const decision = classifyTrain(train('1', [stop('가', null, '9:00'), stop('다', '10:00', null)]), new Set([edgeId('나', '다')]), branches);
   assert.equal(decision.status, 'review_required');
   assert.equal(decision.firstBlockedLeg, -1);
+});
+
+test('모든 분기 대안이 차단 구간 밖이면 불필요한 운행 보류를 하지 않는다', () => {
+  const branches = buildCorridorIndex({ branch: { name: '시험선', routes: [
+    { stations: ['가', '나', '다', '라'] }, { stations: ['가', '마', '다'] },
+  ] } });
+  const decision = classifyTrain(train('2', [stop('가', null, '9:00'), stop('다', '10:00', null)]),
+    new Set([edgeId('다', '라')]), branches);
+  assert.equal(decision.status, 'unaffected');
+  assert.equal(decision.unresolvedLegs[0].reason, 'ambiguous');
+  assert.equal(decision.unresolvedLegs[0].possibleBlocked, false);
+});
+
+test('경북순환의 장수역은 전북 역으로 합쳐지지 않는다', () => {
+  const context={};vm.createContext(context);
+  for(const file of ['nimbi_rail_data.js','nimbi_homonyms.js'])
+    vm.runInContext(fs.readFileSync(new URL(`../data/${file}`,import.meta.url),'utf8'),context);
+  const station=vm.runInContext("ALL_TRAINS.find(t=>t.no==='4451').stops.find(s=>s.s.includes('장수')).s",context);
+  assert.equal(station,'장수');
+});
+
+test('통과역의 숫자 도착 시각과 인접 정차 시각으로 폐쇄 전후를 구분한다', () => {
+  const incident={occurredAt:'2026-12-05T18:20:00+09:00',reopenAt:'2026-12-06T11:00:00+09:00'};
+  const decision={status:'affected',firstBlockedLeg:1,blockedLegs:[1]};
+  const before={stops:[{s:'서울',dep:'10:00'},{s:'대전',arr:'11:47',dep:'11:48'},
+    {s:'회덕',arr:'통과',dep:null},{s:'서청주',arr:'12:07'}]};
+  const during={stops:[{s:'서울',dep:'19:45'},{s:'회덕',arr:'21:05',dep:'통과'},
+    {s:'대전',arr:'21:08',dep:'21:09'}]};
+  assert.equal(classifyIncidentWindow(before,decision,incident),'already_clear');
+  assert.equal(classifyIncidentWindow(during,decision,incident),'restricted');
 });
 
 test('회차 후보는 노선 순서를 따르며 물리 회차 확정으로 오인하지 않는다', () => {
@@ -203,15 +235,15 @@ test('회덕–대전 18:20 폭우 Shadow는 두 영업일과 구간 단축 후�
   assert.equal(report.from,'2026-12-05T18:20:00+09:00');
   assert.equal(report.counts.timetableInstances,3814);
   assert.equal(report.counts.directlyAffected,344);
-  assert.equal(report.counts.restrictedDuringClosure,89);
+  assert.equal(report.counts.restrictedDuringClosure,98);
   assert.ok(report.segments.every(row=>row.physicalVerified));
   assert.ok(report.segments.every(row=>row.directStopPairAudit.missed.length===0));
-  assert.equal(report.segments[0].closureEntryCounts.approaching_blocked_leg,11);
-  assert.equal(report.segments[0].approachingTrainKeys.length,11);
-  assert.equal(report.segments[0].partialCandidates.length,37);
-  assert.equal(report.segments[1].partialCandidates.length,30);
-  assert.equal(report.segments[0].rotationCompatiblePartialPairs.length,3);
-  assert.equal(report.segments[1].rotationCompatiblePartialPairs.length,4);
+  assert.equal(report.segments[0].closureEntryCounts.approaching_blocked_leg,12);
+  assert.equal(report.segments[0].approachingTrainKeys.length,12);
+  assert.equal(report.segments[0].partialCandidates.length,42);
+  assert.equal(report.segments[1].partialCandidates.length,34);
+  assert.equal(report.segments[0].rotationCompatiblePartialPairs.length,4);
+  assert.equal(report.segments[1].rotationCompatiblePartialPairs.length,5);
   for(const segment of report.segments)for(const pair of segment.rotationCompatiblePartialPairs){
     assert.equal(pair.first.to,pair.second.from);
     assert.equal(pair.verified.continuousConsist,true);
@@ -223,8 +255,18 @@ test('회덕–대전 18:20 폭우 Shadow는 두 영업일과 구간 단축 후�
     const treatments=new Map(segment.treatments.map(row=>[row.trainKey,row.disposition]));
     assert.equal(treatments.size,1907);
     for(const key of segment.restrictedTrainKeys)assert.notEqual(treatments.get(key),'normal');
-    assert.equal(segment.treatmentCounts.route_review,166);
+    assert.equal(segment.treatmentCounts.route_review||0,0);
+    assert.equal(segment.treatmentCounts.time_review||0,0);
   }
+  const decisions=JSON.parse(execFileSync(process.execPath,[new URL('../tools/incident_dry_run.mjs',import.meta.url).pathname,
+    '--line=경부선','--between=회덕,대전','--confirm-display-edge=user',
+    '--start=2026-12-05T18:20:00+09:00','--reopen=2026-12-06T04:00:00+09:00'],{encoding:'utf8'}));
+  assert.equal(decisions.uncertain.length,0);
+  assert.equal(decisions.trainDecisions.find(row=>row.no==='501').status,'unaffected');
+  assert.equal(decisions.trainDecisions.find(row=>row.no==='1151').status,'unaffected');
+  assert.equal(decisions.trainDecisions.find(row=>row.no==='4451').status,'unaffected');
+  assert.equal(decisions.trainDecisions.find(row=>row.no==='4451').gameEvidence?.safe,true);
+  assert.equal(decisions.trainDecisions.filter(row=>row.status==='review_required').length,0);
   for(const segment of report.segments)for(const candidate of segment.partialCandidates){
     assert.notEqual(candidate.to,candidate.originalTo);
     assert.equal(candidate.retainedStops.at(-1),candidate.to);
@@ -238,12 +280,12 @@ test('회덕–대전 18:20 폭우 Shadow는 두 영업일과 구간 단축 후�
   assert.equal(new Set(keys).size,keys.length);
 });
 
-test('병천역 사고 Dry Run은 근거 없는 열차를 검토 대상으로 남기고 확정하지 않는다', () => {
+test('병천역 사고 Dry Run은 선로·편성 근거가 없으면 확정하지 않는다', () => {
   const report = JSON.parse(execFileSync(process.execPath, [new URL('../tools/incident_dry_run.mjs', import.meta.url).pathname,
     '--line=경부선', '--between=병천,북청주'], { encoding: 'utf8' }));
   assert.equal(report.totals.trains, report.totals.affected + report.totals.uncertain + report.totals.unaffected);
   assert.ok(report.totals.affected > 0);
-  assert.ok(report.totals.uncertain > 0);
+  assert.equal(report.publication.checks.routesClassified,true);
   assert.equal(report.uncertain.length, report.totals.uncertain);
   assert.ok(report.conservativeDraft.defects.length > 100);
   assert.ok(report.conservativeDraft.defects.some(defect => defect.code === 'unverified_physical_edge'));

@@ -46,7 +46,7 @@
     if (name === '안정') return set.has('통영') || set.has('고현') ? '안정(통영)' : '안정(천안)';
     if (name === '장안') return set.has('보은') || set.has('속리산') || set.has('화령') ? '장안(보은)' : '장안(서울)';
     if (name === '북평') return set.has('정선') || set.has('평창') ? '북평(정선)' : '북평(동해)';
-    if (name === '장수') return '장수(전북)';
+    if (name === '장수') return set.has('옹천') || set.has('예천') ? '장수(경북)' : '장수(전북)';
     return name;
   };
   const renameObjectKey = (object, before, after) => {
@@ -158,7 +158,7 @@
       if (oldName === '신동') return '신동(태백)';
       if (oldName === '안정') return /고현|순천|진주/.test(line) ? '안정(통영)' : '안정(천안)';
       if (oldName === '장안') return /문의-상주|대전-영주/.test(line) ? '장안(보은)' : '장안(서울)';
-      if (oldName === '장수') return '장수(전북)';
+      if (oldName === '장수') return /경북순환|한강로-충주-남대구/.test(line) ? '장수(경북)' : '장수(전북)';
       return null;
     };
     for (const oldName of ['고성','금천','덕양','반송','북평','비산','삼산','상도','선암','성내','신동','신정','신천','안정','연희','일곡','장곡','장수','장안','태전','화정','흥덕']) {

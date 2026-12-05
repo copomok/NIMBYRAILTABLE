@@ -105,6 +105,9 @@ test('회덕–대전 폭우는 18:20부터 미확정 열차를 보수적으로 
   assert.equal(api.isCancelled({no:'120'},'2026-12-05'),true);
   assert.equal(api.isCancelled({no:'1424'},'2026-12-05'),true);
   assert.equal(api.isCancelled({no:'1402'},'2026-12-06'),true);
+  assert.equal(api.isCancelled({no:'501'},'2026-12-05'),false);
+  assert.equal(api.isCancelled({no:'1151'},'2026-12-05'),false);
+  assert.equal(api.isCancelled({no:'4451'},'2026-12-05'),false);
   assert.equal(runtime('2026-12-05T18:19:59+09:00').api.isCancelled({no:'120'},'2026-12-05'),false);
   const during=runtime('2026-12-06T10:59:59+09:00');
   assert.equal(during.api.rainPhase(),'restricted');
@@ -129,8 +132,8 @@ test('폭우 Shadow 전수 검토표는 날짜별 상태와 부분 운행 후보
   const plan=context.NIMBI_INCIDENT.rainPlan;
   assert.equal(plan.from,'2026-12-05T18:20:00+09:00');
   assert.equal(plan.status,'shadow');
-  assert.equal(Object.keys(plan.dates['2026-12-05'].partial).length,6);
-  assert.equal(Object.keys(plan.dates['2026-12-06'].partial).length,8);
+  assert.equal(Object.keys(plan.dates['2026-12-05'].partial).length,8);
+  assert.equal(Object.keys(plan.dates['2026-12-06'].partial).length,10);
   assert.equal(plan.dates['2026-12-05'].treatments['120'],'held_location_review');
   assert.equal(plan.dates['2026-12-05'].treatments['1424'],'shortened_prefix_candidate');
   assert.equal(plan.dates['2026-12-06'].treatments['1405'],'shortened_suffix_candidate');

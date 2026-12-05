@@ -31,9 +31,12 @@ const mapContext = {};
 vm.createContext(mapContext);
 vm.runInContext(`${app.slice(mapStart, mapEnd)};globalThis.routes=MAP_LINES`, mapContext);
 const corridors = buildCorridorIndex(mapContext.routes);
+const ingameRoutes=JSON.parse(fs.readFileSync(new URL('../data/nimbi_ingame_line_routes.json',import.meta.url),'utf8'));
 const physicalContext = { window: {} };
 vm.createContext(physicalContext);
 vm.runInContext(fs.readFileSync(new URL('../data/nimbi_mainline_map.js', import.meta.url), 'utf8'), physicalContext);
+if(ingameRoutes.source.sha256!==physicalContext.window.NIMBI_MAINLINE_MAP.source.sourceVersion)
+  throw new Error('In-game line routes and map geometry come from different save files');
 
 const rotationStart = app.indexOf('const CONFIRMED_ROTATION =');
 const rotationEnd = app.indexOf('\n// 042: 편성 운용', rotationStart);
@@ -63,7 +66,7 @@ const physicalEvidence = physicalEdgeEvidence(incident, physicalContext.window.N
 const blocked = new Set(incident.blockedEdges);
 const relevantLines = blockedLineNames(blocked, corridors);
 if(!relevantLines.has(incident.line))throw new Error('Selected edge does not exist on the requested mapped line');
-const decisions = trains.map(train => classifyTrain(train, blocked, corridors, relevantLines));
+const decisions = trains.map(train => classifyTrain(train, blocked, corridors, relevantLines, ingameRoutes.lines));
 const affected = decisions.filter(row => row.status === 'affected');
 const affectedNumbers=new Set(affected.map(row=>row.no));
 const directStopPairMatches=trains.filter(train=>train.stops?.slice(1).some((stop,index)=>
@@ -125,15 +128,18 @@ const publicationChecks = {
 };
 const publishable = Object.values(publicationChecks).every(Boolean);
 const report = {
-  incident, source: { timetableLayers: dataFiles, map: 'MAP_LINES', physicalTrack: 'NIMBI_MAINLINE_MAP', rotations: 'CONFIRMED_ROTATION', relevantLines: [...relevantLines] },
+  incident, source: { timetableLayers: dataFiles, map: 'MAP_LINES', physicalTrack: 'NIMBI_MAINLINE_MAP',
+    ingameLineRoutes:ingameRoutes.source,rotations: 'CONFIRMED_ROTATION', relevantLines: [...relevantLines] },
   physicalEvidence,directStopPairAudit:{matches:directStopPairMatches,missed:missedDirectStopPairs},
   totals: { trains: trains.length, affected: affected.length, uncertain: uncertain.length, unaffected: unaffected.length,
     restrictedDuringClosure: affectedWithWindow.filter(row => row.incidentWindow === 'restricted').length,
     confirmedRotationAffected: confirmedAffected.length, noConfirmedRotationAffected: uncoveredAffected.length },
-  trainDecisions: decisions.map(row => ({ no: row.no, status: row.status,
+  trainDecisions: decisions.map(row => ({ no: row.no, status: row.status,gameEvidence:row.gameEvidence,
     incidentWindow: row.status === 'affected' ? classifyIncidentWindow(byNo.get(row.no), row, incident) : null })),
   affected: affectedWithWindow, partialCandidates, farSideCandidates, rotationCompatiblePartialPairs,
-  affectedConsists, turnbackCandidates, uncertain, rotation,
+  affectedConsists, turnbackCandidates,
+  uncertain:uncertain.map(row=>({...row,line:byNo.get(row.no)?.line||'',
+    stations:(byNo.get(row.no)?.stops||[]).map(stop=>stop.s)})),rotation,
   conservativeDraft: { valid: conservativeDraft.valid,
     defects: [...conservativeDraft.review, ...conservativeDraft.validation.defects],
     changedTrains: conservativeDraft.entries.filter(entry => entry.disposition === 'cancelled' || entry.disposition === 'held').map(entry => {

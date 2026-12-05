@@ -30,6 +30,10 @@ const stopInstant = (value, incident) => {
   const offset = serviceMinutes(value);
   return offset === null ? null : serviceBase(incident) + offset * 60000;
 };
+const stopMoment = (stop, primary, incident) => {
+  const secondary = primary === 'dep' ? 'arr' : 'dep';
+  return stopInstant(minutes(stop?.[primary]) !== null ? stop[primary] : stop?.[secondary], incident);
+};
 
 export function buildCorridorIndex(mapLines) {
   const byLine = new Map();
@@ -130,7 +134,75 @@ export function resolveLeg(a, b, lineNames, byLine) {
   return { state: 'resolved', ...choices.values().next().value };
 }
 
-export function classifyTrain(train, blockedEdges, byLine, relevantLines = blockedLineNames(blockedEdges, byLine)) {
+const canonicalIngameStation = name => String(name)
+  .replace(/^회덕역 \/ 대전차량기지$/, '회덕')
+  .replace(/^장수\(전북\)$/, '장수')
+  .replace(/^송정\(부산\)$/, '송정')
+  .replace(/^고성\(경남\)$/, '고성');
+const ingameIndexCache = new WeakMap();
+function ingamePairIndex(ingameLines) {
+  if (ingameIndexCache.has(ingameLines)) return ingameIndexCache.get(ingameLines);
+  const index = new Map();
+  for (const line of ingameLines) {
+    const names = (line.stations || []).map(stop => canonicalIngameStation(stationId(stop)));
+    for (let i = 0; i + 1 < names.length; i++) {
+      const key = edgeId(names[i], names[i + 1]);
+      if (!index.has(key)) index.set(key, []);
+      index.get(key).push({ lineId: line.id, name: line.name });
+    }
+  }
+  ingameIndexCache.set(ingameLines, index);
+  return index;
+}
+function ingameGradeToken(train) {
+  const grade = String(train.grade || '').replace(/[-\s]/g, '').replace(/호$/, '');
+  return grade.startsWith('KTX') ? 'KTX' : grade.startsWith('SRT') ? 'SRT' : grade;
+}
+function ingameDirectLeg(from, to, train, ingameLines) {
+  if (!ingameLines.length) return null;
+  const token = ingameGradeToken(train);
+  const matches = (ingamePairIndex(ingameLines).get(edgeId(
+    canonicalIngameStation(stationId(from)), canonicalIngameStation(stationId(to)))) || [])
+    .filter(row => String(row.name).replace(/[-\s]/g, '').includes(token));
+  if (!matches.length) return null;
+  return { state: 'resolved', source: 'ingame_line_entity_adjacent_stations',
+    path: [stationId(from), stationId(to)], edges: [edgeId(stationId(from), stationId(to))],
+    line: matches[0].name, lineIds: [...new Set(matches.map(row => row.lineId))] };
+}
+function ingameRouteEvidence(train, blockedEdges, ingameLines = []) {
+  if (!ingameLines.length || !train.stops?.length) return null;
+  const token = ingameGradeToken(train);
+  if (!token) return null;
+  const normalize = canonicalIngameStation;
+  const stations = train.stops.map(stop => normalize(stationId(stop)));
+  const matches = [];
+  for (const line of ingameLines) {
+    if (!String(line.name).replace(/[-\s]/g, '').includes(token)) continue;
+    const forward = (line.stations || []).map(stop => normalize(stationId(stop)));
+    for (const route of [forward, [...forward].reverse()]) {
+      const first = route.indexOf(stations[0]);
+      const last = route.lastIndexOf(stations.at(-1));
+      const circular = stations[0] === stations.at(-1) && first === 0 && last === 0;
+      if (first < 0 || (!circular && last <= first)) continue;
+      // Game line records omit the repeated closing station of circular runs.
+      // Compare the ordered body; other timed timetable legs still get checked
+      // individually by the corridor classifier above.
+      const section = circular ? route : route.slice(first, last + 1);
+      if (section.length < 5 || section.length < stations.length * 0.45) continue;
+      let index = 0;
+      for (const station of stations) if (station === section[index]) index++;
+      if (index !== section.length) continue;
+      matches.push({ lineId: line.id, name: line.name,
+        crossesBlocked: section.slice(1).some((station, offset) =>
+          blockedEdges.has(edgeId(section[offset], station))) });
+    }
+  }
+  if (!matches.length) return null;
+  return { source: 'ingame_line_entity_station_order', lineIds: [...new Set(matches.map(row => row.lineId))],
+    safe: matches.every(row => !row.crossesBlocked), crossesBlocked: matches.some(row => row.crossesBlocked) };
+}
+
+export function classifyTrain(train, blockedEdges, byLine, relevantLines = blockedLineNames(blockedEdges, byLine), ingameLines = []) {
   // A train's public line label can omit the shared infrastructure it uses.
   // 서울–보은 trains, for example, are labelled 경부선 but traverse 보은선
   // 회인–수한. Include every mapped line containing a blocked edge when
@@ -141,11 +213,19 @@ export function classifyTrain(train, blockedEdges, byLine, relevantLines = block
   let firstBlocked = -1, uncertain = false;
   const blockedLegs = [];
   for (let i = 0; i + 1 < (train.stops || []).length; i++) {
-    const leg = resolveLeg(train.stops[i], train.stops[i + 1], lineNames, byLine);
+    let leg = resolveLeg(train.stops[i], train.stops[i + 1], lineNames, byLine);
+    // Public train line labels are incomplete on shared corridors. A uniquely
+    // mapped line can still prove a leg even if the timetable omits its name.
+    if (leg.state === 'unknown') {
+      const mapped = resolveLeg(train.stops[i], train.stops[i + 1], [...byLine.keys()], byLine);
+      if (mapped.state !== 'unknown') leg = mapped;
+      else leg = ingameDirectLeg(train.stops[i], train.stops[i + 1], train, ingameLines) || leg;
+    }
     legs.push(leg);
-    if (leg.state !== 'resolved') {
+    if (leg.state === 'unknown' || (leg.state === 'ambiguous' && leg.alternatives.some(path =>
+      path.edges.some(edge => blockedEdges.has(edge))))) {
       uncertain = true;
-    } else if (leg.edges.some(edge => blockedEdges.has(edge))) {
+    } else if (leg.state === 'resolved' && leg.edges.some(edge => blockedEdges.has(edge))) {
       firstBlocked = firstBlocked < 0 ? i : firstBlocked;
       blockedLegs.push(i);
     }
@@ -153,11 +233,18 @@ export function classifyTrain(train, blockedEdges, byLine, relevantLines = block
   // Unresolved timetable legs on a wholly different mapped line cannot reach
   // this closure. Shared-track labels are included in relevantLines above.
   if (!declaredLines.some(name => relevantLines.has(name)) && firstBlocked < 0) uncertain = false;
+  const gameEvidence = firstBlocked < 0 && uncertain ? ingameRouteEvidence(train, blockedEdges, ingameLines) : null;
+  if (gameEvidence?.safe) uncertain = false;
   return {
     no: String(train.no), grade: train.grade, from: train.stops?.[0]?.s,
     to: train.stops?.at(-1)?.s, firstBlockedLeg: firstBlocked, blockedLegs,
     status: firstBlocked >= 0 ? 'affected' : uncertain ? 'review_required' : 'unaffected',
-    unresolvedLegs: legs.flatMap((leg, i) => leg.state === 'resolved' ? [] : [{ index: i, reason: leg.reason || leg.state }]),
+    gameEvidence,
+    unresolvedLegs: legs.flatMap((leg, i) => leg.state === 'resolved' ? [] : [{ index: i,
+      from: stationId(train.stops[i]), to: stationId(train.stops[i + 1]),
+      reason: leg.reason || leg.state,
+      possibleBlocked: leg.state === 'unknown' || leg.alternatives.some(path =>
+        path.edges.some(edge => blockedEdges.has(edge))) }]),
   };
 }
 
@@ -197,9 +284,17 @@ export function classifyIncidentWindow(train, decision, incident) {
   if (!Number.isFinite(closedAt) || !Number.isFinite(reopenAt)) return 'review_required';
   let before = 0, after = 0;
   for (const index of decision.blockedLegs?.length ? decision.blockedLegs : [decision.firstBlockedLeg]) {
-    const start = stopInstant(train.stops[index]?.dep || train.stops[index]?.arr, incident);
-    const end = stopInstant(train.stops[index + 1]?.arr || train.stops[index + 1]?.dep, incident);
-    if (start === null || end === null || end < start) return 'review_required';
+    const start = stopMoment(train.stops[index], 'dep', incident);
+    const end = stopMoment(train.stops[index + 1], 'arr', incident);
+    if (start === null || end === null || end < start) {
+      const earlier=[...train.stops.slice(0,index+1)].reverse()
+        .map(stop=>stopMoment(stop,'dep',incident)).find(Number.isFinite);
+      const later=train.stops.slice(index+1)
+        .map(stop=>stopMoment(stop,'arr',incident)).find(Number.isFinite);
+      if (Number.isFinite(later) && later <= closedAt) { before++; continue; }
+      if (Number.isFinite(earlier) && earlier >= reopenAt) { after++; continue; }
+      return 'review_required';
+    }
     if (end <= closedAt) before++;
     else if (start >= reopenAt) after++;
     else return 'restricted';
@@ -213,10 +308,10 @@ export function classifyIncidentWindow(train, decision, incident) {
 export function assessIncidentEntry(train, decision, incident) {
   if (decision.status !== 'affected' || decision.firstBlockedLeg < 0) return { state: 'not_on_blocked_corridor', scheduleOnly: true };
   const at = Date.parse(incident.occurredAt), stops = train.stops || [], i = decision.firstBlockedLeg;
-  const origin = stopInstant(stops[0]?.dep || stops[0]?.arr, incident);
-  const last = stopInstant(stops.at(-1)?.arr || stops.at(-1)?.dep, incident);
-  const enter = stopInstant(stops[i]?.dep || stops[i]?.arr, incident);
-  const leave = stopInstant(stops[i + 1]?.arr || stops[i + 1]?.dep, incident);
+  const origin = stopMoment(stops[0], 'dep', incident);
+  const last = stopMoment(stops.at(-1), 'arr', incident);
+  const enter = stopMoment(stops[i], 'dep', incident);
+  const leave = stopMoment(stops[i + 1], 'arr', incident);
   if (![at,origin,last,enter,leave].every(Number.isFinite)) return { state: 'unknown_time', scheduleOnly: true };
   if (last <= at) return { state: 'completed', scheduleOnly: true };
   if (origin >= at) return { state: 'before_departure', scheduleOnly: true };
@@ -305,7 +400,7 @@ export function validateEmergencyPlan({ trains, incident, byLine, rotationSets, 
     const original = classifyTrain(train, blocked, byLine, relevantLines);
     const window = classifyIncidentWindow(train, original, incident);
     const departure = stopInstant(train.stops?.[0]?.dep, incident);
-    const arrival = stopInstant(train.stops?.at(-1)?.arr || train.stops?.at(-1)?.dep, incident);
+    const arrival = stopMoment(train.stops?.at(-1), 'arr', incident);
     const closure = Date.parse(incident.occurredAt);
     // A known blocked edge is sufficient to prohibit an original trip even
     // when a different, non-blocked leg lacks map detail. Unknown timing on
