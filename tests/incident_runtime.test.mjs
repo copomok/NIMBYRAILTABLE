@@ -71,6 +71,8 @@ test('열차 위치·길찾기·단일/환승/여행 예매와 좌석 재고가 
   const operations = fs.readFileSync(new URL('../js/features/nimbi_operations_hub.js', import.meta.url), 'utf8');
   assert.match(app, /function getCurrentStatus\(t, atMin\)\{\s*if\(window\.NIMBI_INCIDENT\?\.isCancelled\(t\)\)/);
   assert.match(app, /id='incident-layer'/);
+  assert.match(app, /const \[from,to\]=incidentOverlay\.between/);
+  assert.doesNotMatch(app, /_mapStnPos\?\.\['회인'\]/);
   assert.match(app, /phase==='cancelled'/);
   assert.match(app, /function searchByRoute\(\)[\s\S]*?window\.NIMBI_INCIDENT\?\.isCancelled\(t\)/);
   assert.match(app, /const scanDirect=\(A,B\)=>\{[\s\S]*?isCancelled\(t,dateGo\)/);

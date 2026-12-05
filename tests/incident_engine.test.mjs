@@ -171,3 +171,15 @@ test('병천역 사고 Dry Run은 근거 없는 열차를 검토 대상으로 �
   assert.equal(report.publication.checks.physicalEdgesVerified, false);
   assert.equal(report.publication.allowed, false);
 });
+
+test('보은선 인접 검증 구간은 통과하고 운행 중 차량 위치가 불명확한 다른 노선은 확정하지 않는다', () => {
+  const run=(line,between)=>JSON.parse(execFileSync(process.execPath,
+    [new URL('../tools/incident_dry_run.mjs',import.meta.url).pathname,`--line=${line}`,`--between=${between}`],{encoding:'utf8'}));
+  const neighbor=run('보은선','문의,회인');
+  assert.equal(neighbor.physicalEvidence[0].verified,true);
+  assert.equal(neighbor.publication.allowed,true);
+  const unrelated=run('소백선','장수(전북),남산서');
+  assert.equal(unrelated.physicalEvidence[0].verified,true);
+  assert.equal(unrelated.publication.allowed,false);
+  assert.ok(unrelated.conservativeDraft.defects.some(defect=>defect.code==='in_progress_vehicle_location_unknown'));
+});

@@ -3336,11 +3336,14 @@ function updateMapTrains(){
   if(old)old.remove();
   const oldIncident=svgEl.querySelector('#incident-layer');
   if(oldIncident)oldIncident.remove();
-  if(window.NIMBI_INCIDENT?.phase()==='restricted'&&['boeun','all','allregions'].includes(_mapCurrentLine)){
-    const a=_mapStnPos?.['회인'],b=_mapStnPos?.['수한'];
+  const incidentOverlay=window.NIMBI_INCIDENT?.incident;
+  if(window.NIMBI_INCIDENT?.phase()==='restricted'&&incidentOverlay&&
+    (MAP_LINES[_mapCurrentLine]?.name===incidentOverlay.line||['all','allregions'].includes(_mapCurrentLine))){
+    const [from,to]=incidentOverlay.between||[];
+    const a=_mapStnPos?.[from],b=_mapStnPos?.[to];
     if(a&&b){
       const ns='http://www.w3.org/2000/svg',layer=document.createElementNS(ns,'g');layer.id='incident-layer';
-      layer.setAttribute('aria-label','사고 시뮬레이션: 회인–수한 운행 중단');
+      layer.setAttribute('aria-label',`사고 시뮬레이션: ${from}–${to} 운행 중단`);
       layer.setAttribute('pointer-events','none');
       const rail=document.createElementNS(ns,'line');
       for(const [key,value] of Object.entries({x1:a.x,y1:a.y,x2:b.x,y2:b.y,stroke:'#ef4444','stroke-width':5,'stroke-dasharray':'7 5','stroke-linecap':'round'}))rail.setAttribute(key,value);
