@@ -104,6 +104,24 @@ test('회덕–대전 폭우 재현은 18:20 Shadow로 기록하되 미검증 �
   assert.equal(api.isCancelled({no:'120'},'2026-12-05'),false);
 });
 
+test('폭우 Shadow 전수 검토표는 날짜별 상태와 부분 운행 후보를 재현한다', () => {
+  assert.match(execFileSync(process.execPath,[new URL('../tools/build_rain_shadow_data.mjs',import.meta.url).pathname,'--check'],
+    {encoding:'utf8'}),/Verified 3814 dated train audits/);
+  const context={setInterval(){}};context.window=context;vm.createContext(context);
+  vm.runInContext(fs.readFileSync(new URL('../data/nimbi_rain_plan.js',import.meta.url),'utf8'),context);
+  vm.runInContext(source,context);
+  const plan=context.NIMBI_INCIDENT.rainPlan;
+  assert.equal(plan.from,'2026-12-05T18:20:00+09:00');
+  assert.equal(plan.status,'shadow');
+  assert.equal(Object.keys(plan.dates['2026-12-05'].partial).length,6);
+  assert.equal(Object.keys(plan.dates['2026-12-06'].partial).length,8);
+  assert.equal(plan.dates['2026-12-05'].treatments['120'],'held_location_review');
+  assert.equal(plan.dates['2026-12-05'].treatments['1424'],'shortened_prefix_candidate');
+  assert.equal(plan.dates['2026-12-06'].treatments['1405'],'shortened_suffix_candidate');
+  const page=fs.readFileSync(new URL('../index.html',import.meta.url),'utf8');
+  assert.ok(page.indexOf('nimbi_rain_plan.js')<page.indexOf('nimbi_incident_plan.js'));
+});
+
 test('앱 운휴 목록은 검증된 편성 초안과 일치한다', () => {
   const report = JSON.parse(execFileSync(process.execPath, [new URL('../tools/incident_dry_run.mjs', import.meta.url).pathname], { encoding: 'utf8' }));
   assert.equal(report.conservativeDraft.valid, true);

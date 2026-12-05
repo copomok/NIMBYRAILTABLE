@@ -44,7 +44,7 @@
       <p>${current==='restricted'?`운휴 ${cancelled.size}편 · 18:30 재개 예정`:`18:30부터 구간 운행 재개 · 당일 운휴 ${cancelled.size}편 유지`}</p></div>
       <button type="button" onclick="switchTab('notice')">운행 조정 보기</button></section>`;
   }
-  global.NIMBI_INCIDENT={incident,rainShadow,serviceDay,phase,disposition,
+  global.NIMBI_INCIDENT={incident,rainShadow,rainPlan:global.NIMBI_RAIN_PLAN||null,serviceDay,phase,disposition,
     isCancelled:(train,date,now)=>!!disposition(train,date,now),
     effectiveSequence:(numbers,date=serviceDay(),now=new Date())=>numbers.map(String).filter(no=>!disposition(no,date,now)),
     affectedNumbers:[...cancelled],renderHomeBanner};
