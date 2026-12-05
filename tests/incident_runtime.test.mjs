@@ -257,3 +257,29 @@ test('상세 CSV 첨부는 검증된 전체 계획과 일치한다', () => {
   const active=runtime('2026-12-05T11:00:00+09:00');
   assert.match(active.notices[0].body,/20261205-boeun-incident-adjustments\.csv/);
 });
+
+test('경부선 폭우 공지는 조정 열차 전편을 이미지와 CSV로 첨부한다', () => {
+  assert.match(execFileSync(process.execPath,[new URL('../tools/build_rain_shadow_data.mjs',import.meta.url).pathname,'--check'],
+    {encoding:'utf8'}),/Verified 3814 dated train audits/);
+  const active=runtime('2026-12-05T18:20:00+09:00');
+  const notice=active.notices.find(item=>item.title.includes('회덕–대전'));
+  assert.ok(notice);
+  assert.match(notice.body,/20261205-06-rain-adjustments\.csv/);
+  const plan=active.api.rainPlan;
+  const csv=fs.readFileSync(new URL('../assets/notices/20261205-06-rain-adjustments.csv',import.meta.url),'utf8');
+  const listed=[...csv.matchAll(/^"(2026-12-0[56])","(\d+)"/gm)].map(match=>`${match[1]}:${match[2]}`).sort();
+  const expected=Object.entries(plan.dates).flatMap(([day,row])=>
+    Object.keys(row.treatments).map(no=>`${day}:${no}`)).sort();
+  assert.equal(listed.length,224);
+  assert.deepEqual(listed,expected);
+  const imageRows=[];
+  for(const [day,pages] of [['20261205',2],['20261206',6]])for(let page=1;page<=pages;page++){
+    const file=`20261205-06-rain-adjustments-${day}-${page}.svg`;
+    assert.ok(notice.body.includes(file),`공지 첨부 누락: ${file}`);
+    const svg=fs.readFileSync(new URL(`../assets/notices/${file}`,import.meta.url),'utf8');
+    assert.match(svg,/NIMBYRAIL PASSENGER INFORMATION/);
+    imageRows.push(...[...svg.matchAll(/<text x="48" y="\d+" class="mono">(\d+)<\/text>/g)]
+      .map(match=>`${day.slice(0,4)}-${day.slice(4,6)}-${day.slice(6)}:${match[1]}`));
+  }
+  assert.deepEqual(imageRows.sort(),expected);
+});

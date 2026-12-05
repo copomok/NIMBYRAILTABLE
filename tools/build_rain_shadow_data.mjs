@@ -96,8 +96,70 @@ for(const segment of report.segments)for(const row of segment.treatments){
     partial?`실운행 단축: ${partial.from}→${partial.to}`:'']);
 }
 const csv='\ufeff'+rows.map(row=>row.map(q).join(',')).join('\n')+'\n';
+const statusLabel={shortened_prefix:'구간 단축·종착',shortened_suffix:'구간 단축·출발',
+  cancelled:'전 구간 운휴',cancelled_vehicle_link:'운휴·차량 연결',held_at_safe_limit:'현장 대기'};
+const clock=value=>{const match=String(value||'').match(/^(\d{1,2}):(\d{2})$/);
+  return match?`${Number(match[1])}:${match[2]}`:''};
+const point=(stop,role)=>`${stop?.s||''} ${clock(role==='departure'?(stop?.dep||stop?.arr):(stop?.arr||stop?.dep))}`.trim();
+const adjusted=[...Object.entries(dates).flatMap(([day,plan])=>Object.entries(plan.treatments).map(([no,status])=>{
+  const train=trainContext.byNo.get(no);
+  if(!train?.stops?.length)throw new Error(`Missing original train ${day}:${no}`);
+  const partial=plan.partial[no];
+  const cut=partial?(partial.kind==='prefix'?train.stops.slice(0,partial.stops.length):
+    train.stops.slice(-partial.stops.length)):[];
+  if(partial&&cut.map(stop=>stop.s).join('|')!==partial.stops.join('|'))
+    throw new Error(`Invalid notice route ${day}:${no}`);
+  return {day,no,grade:train.grade||'',status,originalFrom:point(train.stops[0],'departure'),
+    originalTo:point(train.stops.at(-1),'arrival'),changedFrom:partial?point(cut[0],'departure'):'',
+    changedTo:partial?point(cut.at(-1),'arrival'):'',reason:statusLabel[status]};
+}))].sort((a,b)=>a.day.localeCompare(b.day)||Number(a.no)-Number(b.no));
+if(adjusted.length!==Object.values(dates).reduce((n,row)=>n+Object.keys(row.treatments).length,0)||
+  adjusted.some(row=>!row.reason))throw new Error('Notice and operational plan diverged');
+const noticeRows=[['운행일','열차번호','등급','기존 출발','기존 도착','변경 출발','변경 도착','조정 유형','운행 중단 구간','비고'],
+  ...adjusted.map(row=>[row.day,row.no,row.grade,row.originalFrom,row.originalTo,
+    row.changedFrom,row.changedTo,row.reason,report.between.join('–'),
+    row.status==='cancelled_vehicle_link'?'복구 후 차량 연결 미확인':
+      row.status==='held_at_safe_limit'?'사고 당시 차량 위치·안전한 종착역 미확인':''])];
+const noticeCsv='\ufeff'+noticeRows.map(row=>row.map(q).join(',')).join('\n')+'\n';
+const esc=value=>String(value??'').replace(/&/g,'&amp;').replace(/</g,'&lt;')
+  .replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
+const svgPages=[];
+for(const day of Object.keys(dates)){
+  const dayRows=adjusted.filter(row=>row.day===day),pages=Math.ceil(dayRows.length/32);
+  for(let page=0;page<pages;page++){
+    const chunk=dayRows.slice(page*32,(page+1)*32),height=252+chunk.length*36;
+    const text=(x,y,value,klass)=>`<text x="${x}" y="${y}" class="${klass}">${esc(value)}</text>`;
+    const headers=['열차번호','등급','기존 출발','기존 도착','변경 출발','변경 도착','조정 유형'];
+    const xs=[48,135,265,425,585,745,905];
+    const head=headers.map((label,index)=>text(xs[index],203,label,'head')).join('');
+    const body=chunk.map((row,index)=>{
+      const y=218+index*36,values=[row.no,row.grade,row.originalFrom,row.originalTo,
+        row.changedFrom||'—',row.changedTo||'—',row.reason];
+      return `<rect x="28" y="${y}" width="1064" height="36" fill="${index%2?'#fff':'#faf9f6'}"/>`+
+        `<path d="M28 ${y+36}H1092" stroke="#ddd9d1"/>`+
+        values.map((value,column)=>text(xs[column],y+24,value,column===0?'mono':
+          column===6?(row.status.startsWith('shortened_')?'short':'warn'):'cell')).join('');
+    }).join('');
+    const svg=`<?xml version="1.0" encoding="UTF-8"?>\n`+
+      `<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="${height}" viewBox="0 0 1120 ${height}" role="img" aria-labelledby="title desc">\n`+
+      `<title id="title">${day} 경부선 폭우 비상운행 조정 열차 ${page+1}/${pages}</title>`+
+      `<desc id="desc">이 페이지의 조정 열차 ${chunk.length}편. 전체 ${dayRows.length}편의 기존 및 변경 착발역·시각과 조정 유형.</desc>`+
+      `<style>.brand{font:700 14px Arial,sans-serif;letter-spacing:2px;fill:#2456a6}.title{font:800 28px 'Apple SD Gothic Neo','Noto Sans CJK KR',sans-serif;fill:#151515}.sub{font:500 16px 'Apple SD Gothic Neo','Noto Sans CJK KR',sans-serif;fill:#53565a}.head{font:700 14px 'Apple SD Gothic Neo','Noto Sans CJK KR',sans-serif;fill:white}.cell{font:600 14px 'Apple SD Gothic Neo','Noto Sans CJK KR',sans-serif;fill:#202124}.mono{font:700 14px 'JetBrains Mono','SFMono-Regular',monospace;fill:#202124}.warn{font:600 14px 'Apple SD Gothic Neo','Noto Sans CJK KR',sans-serif;fill:#b42318}.short{font:600 14px 'Apple SD Gothic Neo','Noto Sans CJK KR',sans-serif;fill:#2456a6}.foot{font:500 13px 'Apple SD Gothic Neo','Noto Sans CJK KR',sans-serif;fill:#666}</style>`+
+      `<rect width="1120" height="${height}" fill="#f4f1e9"/><rect x="16" y="16" width="1088" height="${height-32}" rx="8" fill="#fff" stroke="#d3cec2" stroke-width="2"/>`+
+      text(44,55,'NIMBYRAIL PASSENGER INFORMATION','brand')+
+      text(44,101,'[붙임] 경부선 폭우 비상운행 조정 열차 전체 내역','title')+
+      text(44,135,`${day} 운행일 · 회덕–대전 양방향 차단 · ${dayRows.length}편 · ${page+1}/${pages}쪽`,'sub')+
+      `<rect x="28" y="174" width="1064" height="44" fill="#30343b"/>${head}${body}`+
+      text(44,height-20,'※ 실제 사고가 아닌 시뮬레이션입니다. 상세 사유와 전체 운행일별 내역은 CSV를 참조하세요.','foot')+
+      `</svg>\n`;
+    const file=`20261205-06-rain-adjustments-${day.replaceAll('-','')}-${page+1}.svg`;
+    svgPages.push([file,svg]);
+  }
+}
 const outputs=[[new URL('../data/nimbi_active_incident_plan.js',import.meta.url),script],
-  [new URL('../assets/notices/20261205-06-rain-shadow-audit.csv',import.meta.url),csv]];
+  [new URL('../assets/notices/20261205-06-rain-shadow-audit.csv',import.meta.url),csv],
+  [new URL('../assets/notices/20261205-06-rain-adjustments.csv',import.meta.url),noticeCsv],
+  ...svgPages.map(([file,svg])=>[new URL(`../assets/notices/${file}`,import.meta.url),svg])];
 for(const [path,contents] of outputs){
   if(process.argv.includes('--check')){
     if(fs.readFileSync(path,'utf8')!==contents)throw new Error(`Stale generated file: ${path.pathname}`);

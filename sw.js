@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nimbirail-2026120511';
+const CACHE_NAME = 'nimbirail-2026120512';
 const ACTIVE_INCIDENT_PLAN = '/NIMBYRAILTABLE/data/nimbi_active_incident_plan.js';
 const ACTIVE_INCIDENT_EXPIRES = Date.parse('2026-12-07T04:00:00+09:00');
 const ASSETS = [
@@ -37,6 +37,15 @@ const ASSETS = [
   '/NIMBYRAILTABLE/data/nimbi_incident_plan.js',
   '/NIMBYRAILTABLE/data/nimbi_active_incident_plan.js',
   '/NIMBYRAILTABLE/assets/notices/20261205-06-rain-shadow-audit.csv',
+  '/NIMBYRAILTABLE/assets/notices/20261205-06-rain-adjustments.csv',
+  '/NIMBYRAILTABLE/assets/notices/20261205-06-rain-adjustments-20261205-1.svg',
+  '/NIMBYRAILTABLE/assets/notices/20261205-06-rain-adjustments-20261205-2.svg',
+  '/NIMBYRAILTABLE/assets/notices/20261205-06-rain-adjustments-20261206-1.svg',
+  '/NIMBYRAILTABLE/assets/notices/20261205-06-rain-adjustments-20261206-2.svg',
+  '/NIMBYRAILTABLE/assets/notices/20261205-06-rain-adjustments-20261206-3.svg',
+  '/NIMBYRAILTABLE/assets/notices/20261205-06-rain-adjustments-20261206-4.svg',
+  '/NIMBYRAILTABLE/assets/notices/20261205-06-rain-adjustments-20261206-5.svg',
+  '/NIMBYRAILTABLE/assets/notices/20261205-06-rain-adjustments-20261206-6.svg',
   '/NIMBYRAILTABLE/reports/2026-12-05-major-incident-shadow.md',
   '/NIMBYRAILTABLE/data/nimbi_pax.js',
   '/NIMBYRAILTABLE/data/nimbi_train_demand.js',

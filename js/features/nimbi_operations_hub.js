@@ -42,7 +42,7 @@ function incident(){
     <p>${E(rain.occurredAt.replace('T',' ').slice(0,16))} ~ ${E(rain.reopenedAt.replace('T',' ').slice(0,16))} · 차단 시각 통과 예상 ${E(rain.restrictedDuringClosure)}편</p>
     ${plan?`<p>구간 단축 ${counts.shortened}편 · 운휴·대기 ${counts.stopped}편. 날짜별 운행 구간이 열차 조회·위치·예매에 반영됩니다.</p><div class="table-wrap"><table><thead><tr><th>운행일 · 열차</th><th>실제 운행 구간</th><th>조정</th></tr></thead><tbody>${activeRows}</tbody></table></div>`:
       '<p>사고가 종료되어 임시 운행 자료를 정리했습니다. 공지의 조정 내역을 확인해 주세요.</p>'}
-    <a href="${E(rain.report)}" target="_blank" rel="noopener noreferrer">비상운행 검증 보고서</a> · <a href="assets/notices/20261205-06-rain-shadow-audit.csv" download>전체 열차 조정표 CSV</a></section>`:'';
+    <a href="${E(rain.report)}" target="_blank" rel="noopener noreferrer">비상운행 검증 보고서</a> · <a href="assets/notices/20261205-06-rain-adjustments.csv" download>조정 열차 목록 CSV</a> · <a href="assets/notices/20261205-06-rain-shadow-audit.csv" download>전체 열차 검토표 CSV</a></section>`:'';
   return `${rs}<section class="oc-section incident-ops"><header><h2>${E(event.line)} ${E(between)}</h2><span>사고 시뮬레이션 · ${label}</span></header>
     <p>발생 ${E(event.occurredAt.replace('T',' ').slice(0,16))} · 차단 구간 ${E(between)} · 재개 ${E(event.reopenedAt.replace('T',' ').slice(0,16))}</p>
     <div class="table-wrap"><table><thead><tr><th>열차</th><th>기존 구간</th><th>기존 시각</th><th>조정</th></tr></thead><tbody>${rows}</tbody></table></div>
