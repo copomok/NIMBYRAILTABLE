@@ -9638,22 +9638,6 @@ function searchBookTrainsUI(){
   const sel=document.getElementById('book-transfer-sel');
   searchBookTrains(sel?.value==='transfer', sel?.value==='adjacent');
 }
-// 인접역: 직선거리 km 이내의 기차 정차역 (서울-청량리, 대전-서대전 같은 관계용)
-function _nearbyTrainStations(name, km){
-  km=km||10;
-  const cur=_stnCoord(name);
-  if(!cur||typeof haversineKm!=='function')return [];
-  _modeStnSetsInit();
-  const out=[];
-  for(const s of (_trainStnSet||[])){
-    if(s===name)continue;
-    const c=_stnCoord(s);
-    if(!c)continue;
-    const d=haversineKm(cur.lat,cur.lon,c.lat,c.lon);
-    if(d<=km)out.push({n:s,d});
-  }
-  return out.sort((a,b)=>a.d-b.d);
-}
 // 인접역 ⓘ 버튼: '인접역 포함' 선택 시에만 표시
 function _toggleAdjInfoBtn(sel){
   const btn=document.getElementById('adj-info-btn');
@@ -10931,9 +10915,7 @@ function siNearSearch(q){
 let _trainStnSet=null,_metroStnSet=null;
 function _modeStnSetsInit(){
   if(!_trainStnSet&&typeof ALL_TRAINS!=='undefined'){
-    _trainStnSet=new Set();
-    // 한 편이라도 실제 '정차'하는 역만 기차역으로 취급 — 통과만 하는 역은 제외
-    ALL_TRAINS.forEach(t=>t.stops.forEach(s=>{if((hasTime(s.arr)||hasTime(s.dep))&&!isPassStop(t,s.s))_trainStnSet.add(s.s);}));
+    _trainStnSet=_scheduledTrainStations();
   }
   if(!_metroStnSet&&typeof METRO_LINES!=='undefined'){
     _metroStnSet=new Set();

@@ -431,3 +431,27 @@ function _realPlatform(trainNo, trainName){
   const v=m[trainName]??m[legacyName];
   return (v==null)?null:v;
 }
+
+let _scheduledTrainStationSet;
+function _scheduledTrainStations(){
+  if(!_scheduledTrainStationSet){
+    _scheduledTrainStationSet=new Set();
+    ALL_TRAINS.forEach(t=>t.stops.forEach(s=>{if((hasTime(s.arr)||hasTime(s.dep))&&!isPassStop(t,s.s))_scheduledTrainStationSet.add(s.s);}));
+  }
+  return _scheduledTrainStationSet;
+}
+// 인접역: 직선거리 km 이내의 기차 정차역 (서울-청량리, 대전-서대전 같은 관계용)
+function _nearbyTrainStations(name, km){
+  km=km||10;
+  const cur=_stnCoord(name);
+  if(!cur||typeof haversineKm!=='function')return [];
+  const out=[];
+  for(const s of _scheduledTrainStations()){
+    if(s===name)continue;
+    const c=_stnCoord(s);
+    if(!c)continue;
+    const d=haversineKm(cur.lat,cur.lon,c.lat,c.lon);
+    if(d<=km)out.push({n:s,d});
+  }
+  return out.sort((a,b)=>a.d-b.d);
+}
