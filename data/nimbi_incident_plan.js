@@ -28,6 +28,7 @@
     return null;
   }
   function renderHomeBanner(){
+    if(typeof document==='undefined')return;
     const host=document.getElementById('incident-home-banner');if(!host)return;
     const current=phase();
     if(current==='normal'||current==='closed'){host.innerHTML='';return;}
@@ -65,6 +66,6 @@
   ensureNotice();
   setInterval(()=>{
     ensureNotice();renderHomeBanner();
-    if(document.getElementById('panel-home')?.classList.contains('active'))global.nimbiRefreshOverview?.();
+    if(typeof document!=='undefined'&&document.getElementById('panel-home')?.classList.contains('active'))global.nimbiRefreshOverview?.();
   },60000);
 })(window);

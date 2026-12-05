@@ -5,6 +5,13 @@ import vm from 'node:vm';
 import { execFileSync } from 'node:child_process';
 
 const source = fs.readFileSync(new URL('../data/nimbi_incident_plan.js', import.meta.url), 'utf8');
+test('공통 사고 자료는 독립 예매 앱의 화면 없는 데이터 로더에서도 읽힌다', () => {
+  const context = { setInterval() {} };
+  context.window = context;
+  vm.createContext(context);
+  assert.doesNotThrow(() => vm.runInContext(source, context));
+  assert.ok(context.NIMBI_INCIDENT);
+});
 function runtime(at) {
   const RealDate = Date;
   class FixedDate extends RealDate {
