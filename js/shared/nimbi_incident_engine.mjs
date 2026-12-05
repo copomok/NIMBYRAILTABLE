@@ -10,7 +10,7 @@ export const DESIGNATED_TURNBACK_STATIONS = Object.freeze([
   '조치원', '충주', '제천', '태백황지', '황지', '평창',
 ]);
 
-export const stationId = stop => String(typeof stop === 'string' ? stop : stop?.geoKey || stop?.n || stop?.s || '').trim();
+export const stationId = stop => String(typeof stop === 'string' ? stop : stop?.geoKey || stop?.n || stop?.s || stop?.name || '').trim();
 export const edgeId = (a, b) => [String(a), String(b)].sort().join('\u0000');
 const minutes = value => {
   if (!/^\d{1,2}:\d{2}$/.test(String(value || ''))) return null;
@@ -75,6 +75,27 @@ export function findTurnbackCandidates({ trains, incident, byLine, designated = 
   }
   return Object.fromEntries(Object.entries(sides).map(([side, rows]) => [side,
     [...rows.values()].sort((a, b) => a.distanceInEdges - b.distanceInEdges || a.stationId.localeCompare(b.stationId, 'ko'))]));
+}
+
+// The schematic MAP_LINES graph is not physical track proof. The separately
+// extracted save-file geometry supplies evidence only for explicitly exact
+// station-to-station segments with source track references.
+export function physicalEdgeEvidence(incident, mainlineMap) {
+  return (incident.blockedEdges || []).map(blockedEdge => {
+    const matches = [];
+    for (const route of mainlineMap?.routes || []) {
+      if (route.line !== incident.line) continue;
+      for (let index = 0; index + 1 < (route.stations || []).length; index++) {
+        const a = stationId(route.stations[index]), b = stationId(route.stations[index + 1]);
+        if (edgeId(a, b) !== blockedEdge) continue;
+        const geometry = route.segments?.[index], sourceTrackIds = route.segmentSources?.[index] || [];
+        matches.push({ routeId: route.id, from: a, to: b, kind: route.representativeKinds?.[index] || 'unknown',
+          sourceTrackIds, geometryPoints: geometry?.length || 0,
+          verified: route.representativeKinds?.[index] === 'exact' && geometry?.length >= 2 && sourceTrackIds.length > 0 && !route.unverifiedSegments?.includes(index) });
+      }
+    }
+    return { blockedEdge, verified: matches.some(item => item.verified), matches };
+  });
 }
 
 // Return every possible contiguous route segment. Ambiguity is surfaced rather

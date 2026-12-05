@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import vm from 'node:vm';
-import { buildCorridorIndex, blockedLineNames, classifyIncidentWindow, classifyTrain, edgeId, findTurnbackCandidates, generateConservativePlan, validateConsists, validateIncident } from '../js/shared/nimbi_incident_engine.mjs';
+import { buildCorridorIndex, blockedLineNames, classifyIncidentWindow, classifyTrain, edgeId, findTurnbackCandidates, generateConservativePlan, physicalEdgeEvidence, validateConsists, validateIncident } from '../js/shared/nimbi_incident_engine.mjs';
 
 // Shadow-only scenario: never mutates the normal timetable, live booking data,
 // notices, or vehicle allocations. Use --line= --between=A,B --start= --reopen=
@@ -31,6 +31,9 @@ const mapContext = {};
 vm.createContext(mapContext);
 vm.runInContext(`${app.slice(mapStart, mapEnd)};globalThis.routes=MAP_LINES`, mapContext);
 const corridors = buildCorridorIndex(mapContext.routes);
+const physicalContext = { window: {} };
+vm.createContext(physicalContext);
+vm.runInContext(fs.readFileSync(new URL('../data/nimbi_mainline_map.js', import.meta.url), 'utf8'), physicalContext);
 
 const rotationStart = app.indexOf('const CONFIRMED_ROTATION =');
 const rotationEnd = app.indexOf('\n// 042: 편성 운용', rotationStart);
@@ -52,6 +55,7 @@ const incident = {
 };
 const incidentIssues = validateIncident(incident);
 if (incidentIssues.length) throw new Error(`Invalid incident: ${incidentIssues.join(', ')}`);
+const physicalEvidence = physicalEdgeEvidence(incident, physicalContext.window.NIMBI_MAINLINE_MAP);
 const blocked = new Set(incident.blockedEdges);
 const relevantLines = blockedLineNames(blocked, corridors);
 if(!relevantLines.has(incident.line))throw new Error('Selected edge does not exist on the requested mapped line');
@@ -70,7 +74,8 @@ const affectedConsists = (rotations.rotationSets || []).filter(set => set.seq.so
 const conservativeDraft = generateConservativePlan({ trains, incident, byLine: corridors, rotationSets: rotations.rotationSets || [] });
 const turnbackCandidates = findTurnbackCandidates({ trains, incident, byLine: corridors });
 const report = {
-  incident, source: { timetableLayers: dataFiles, map: 'MAP_LINES', rotations: 'CONFIRMED_ROTATION', relevantLines: [...relevantLines] },
+  incident, source: { timetableLayers: dataFiles, map: 'MAP_LINES', physicalTrack: 'NIMBI_MAINLINE_MAP', rotations: 'CONFIRMED_ROTATION', relevantLines: [...relevantLines] },
+  physicalEvidence,
   totals: { trains: trains.length, affected: affected.length, uncertain: uncertain.length, unaffected: unaffected.length,
     restrictedDuringClosure: affectedWithWindow.filter(row => row.incidentWindow === 'restricted').length,
     confirmedRotationAffected: confirmedAffected.length, noConfirmedRotationAffected: uncoveredAffected.length },
@@ -81,7 +86,9 @@ const report = {
     defects: [...conservativeDraft.review, ...conservativeDraft.validation.defects].slice(0, 100),
     changedTrains: conservativeDraft.entries.filter(entry => entry.disposition === 'cancelled' || entry.disposition === 'held'),
     affectedConsists: conservativeDraft.affectedConsists,
-    note: 'Rotation-preserving cancellation plan generated from confirmed consists. Physical track and server publication remain unverified.' },
-  publication: { allowed: false, reason: 'Physical track, turnback, complete vehicle rotations, and recovery are not yet validated.' },
+    note: 'Rotation-preserving cancellation plan generated from confirmed consists. Physical turnback and full-network publication remain unverified.' },
+  publication: { allowed: false, reason: physicalEvidence.every(edge => edge.verified)
+    ? 'Physical turnback, complete vehicle rotations, and recovery are not yet validated.'
+    : 'Blocked edge lacks exact in-game track evidence; physical turnback, complete vehicle rotations, and recovery are not validated.' },
 };
 console.log(JSON.stringify(report, null, 2));

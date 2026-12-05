@@ -1,7 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { buildCorridorIndex, blockedLineNames, classifyIncidentWindow, classifyTrain, edgeId, findTurnbackCandidates, generateConservativePlan, resolveLeg, validateConsists, validateEmergencyPlan, validateIncident } from '../js/shared/nimbi_incident_engine.mjs';
+import { buildCorridorIndex, blockedLineNames, classifyIncidentWindow, classifyTrain, edgeId, findTurnbackCandidates, generateConservativePlan, physicalEdgeEvidence, resolveLeg, validateConsists, validateEmergencyPlan, validateIncident } from '../js/shared/nimbi_incident_engine.mjs';
+
+test('인게임 선로 출처가 있는 정확 구간만 물리 선로 근거로 인정한다', () => {
+  const incident = { line: '시험선', blockedEdges: [edgeId('가', '나')] };
+  const route = { id: 'route', line: '시험선', stations: [{ name: '가' }, { name: '나' }],
+    segments: [[[0, 0], [1, 1]]], segmentSources: [[123]], representativeKinds: ['exact'], unverifiedSegments: [] };
+  assert.equal(physicalEdgeEvidence(incident, { routes: [route] })[0].verified, true);
+  assert.equal(physicalEdgeEvidence(incident, { routes: [{ ...route, representativeKinds: ['representative'] }] })[0].verified, false);
+  assert.equal(physicalEdgeEvidence(incident, { routes: [{ ...route, segmentSources: [[]] }] })[0].verified, false);
+  assert.equal(physicalEdgeEvidence(incident, { routes: [{ ...route, unverifiedSegments: [0] }] })[0].verified, false);
+});
 
 const map = buildCorridorIndex({ branch: { name: '시험선', routes: [{ stations: [{ n: '가' }, { n: '나' }, { n: '다' }] }] } });
 const train = (no, stops) => ({ no, line: '시험선', grade: '무궁화', stops });
@@ -120,6 +130,9 @@ test('실제 시간표 2026-12-05 회인~수한 사고의 전 열차 분류는 �
   assert.ok(report.affected.every(row => row.status === 'affected'));
   assert.equal(report.rotation.valid, true);
   assert.equal(report.conservativeDraft.valid, true);
+  assert.equal(report.physicalEvidence.length, 1);
+  assert.equal(report.physicalEvidence[0].verified, true);
+  assert.deepEqual(report.physicalEvidence[0].matches[0].sourceTrackIds, [10157, 10159, 10160]);
   assert.equal(report.publication.allowed, false);
 });
 
@@ -132,5 +145,8 @@ test('병천역 사고 Dry Run은 근거 없는 열차를 검토 대상으로 �
   assert.ok(report.totals.noConfirmedRotationAffected > 0);
   assert.equal(report.conservativeDraft.valid, false);
   assert.ok(report.conservativeDraft.defects.length);
+  assert.equal(report.physicalEvidence[0].verified, false);
+  assert.equal(report.physicalEvidence[0].matches[0].kind, 'representative');
+  assert.match(report.publication.reason, /exact in-game track evidence/);
   assert.equal(report.publication.allowed, false);
 });
