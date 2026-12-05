@@ -95,7 +95,13 @@ const report = {
   affected: affectedWithWindow, affectedConsists, turnbackCandidates, uncertain, rotation,
   conservativeDraft: { valid: conservativeDraft.valid,
     defects: [...conservativeDraft.review, ...conservativeDraft.validation.defects],
-    changedTrains: conservativeDraft.entries.filter(entry => entry.disposition === 'cancelled' || entry.disposition === 'held'),
+    changedTrains: conservativeDraft.entries.filter(entry => entry.disposition === 'cancelled' || entry.disposition === 'held').map(entry => {
+      const train=byNo.get(entry.no), first=train?.stops?.[0], last=train?.stops?.at(-1);
+      return { ...entry, date:incident.occurredAt.slice(0,10), grade:train?.grade||'',
+        original:{from:first?.s||'',departure:first?.dep||first?.arr||'',to:last?.s||'',arrival:last?.arr||last?.dep||''},
+        adjusted:{from:'',departure:'',to:'',arrival:''},
+        blockedSection:incident.between.join('–') };
+    }),
     affectedConsists: conservativeDraft.affectedConsists,
     note: 'Rotation-preserving cancellation plan generated from confirmed consists. This plan uses no turnback, depot move, or new vehicle allocation.' },
   publication: { allowed: publishable, checks: publicationChecks,

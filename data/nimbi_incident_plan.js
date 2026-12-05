@@ -57,6 +57,7 @@
 조정 열차 총 6편(직접 5편·차량 운용 간접 1편). 마지막 갱신: 2026-12-05 10:30.<br><br>
 <table><thead><tr><th>번호</th><th>등급</th><th>기존 출발</th><th>기존 도착</th><th>변경</th><th>사유</th></tr></thead><tbody>${adjustedRows}</tbody></table><br>
 <a href="assets/notices/20261205-boeun-incident-adjustments.svg" target="_blank" rel="noopener noreferrer">전체 운행 조정 열차 목록 보기</a><br>
+<a href="assets/notices/20261205-boeun-incident-adjustments.csv" download>전체 조정 내역 CSV 다운로드</a><br>
 <a href="reports/2026-12-05-major-incident-shadow.md" target="_blank" rel="noopener noreferrer">전체 열차·편성 검증 내역 보기</a>`
   };
   function ensureNotice(){
