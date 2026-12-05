@@ -113,6 +113,18 @@ test('운행 계획은 누락·사고 구간 침범·편성 결함이 있으면 
   assert.ok(adjusted.defects.some(x => x.code === 'odd_passenger_trips'));
 });
 
+test('물리 선로 근거를 제공한 계획은 표시용 선형만 있는 차단 구간을 확정하지 않는다', () => {
+  const incident = { id: 'x', type: '장애', line: '시험선', occurredAt: '2026-12-05T10:00:00+09:00',
+    reopenAt: '2026-12-05T18:00:00+09:00', blockedEdges: [edgeId('나', '다')] };
+  const trains = [train('1', [stop('가', null, '8:00'), stop('다', '9:00', null)])];
+  const routes = [{ id: 'display', line: '시험선', stations: [{ name: '나' }, { name: '다' }],
+    representativeKinds: ['representative'], segmentSources: [[]], segments: [null] }];
+  const result = validateEmergencyPlan({ trains, incident, byLine: map, rotationSets: [],
+    entries: [{ no: '1', disposition: 'completed' }], mainlineMap: { routes } });
+  assert.equal(result.valid, false);
+  assert.ok(result.defects.some(defect => defect.code === 'unverified_physical_edge'));
+});
+
 test('가짜 단축 경로와 사고 전 완료 운행의 소급 취소는 거부한다', () => {
   const incident = { id: 'x', type: '장애', line: '시험선', occurredAt: '2026-12-05T10:00:00+09:00', reopenAt: '2026-12-05T18:00:00+09:00', blockedEdges: [edgeId('나', '다')] };
   const trains = [train('1', [stop('가', null, '8:00'), stop('나', '8:30', '8:31'), stop('다', '9:00', null)])];
@@ -127,6 +139,7 @@ test('실제 시간표 2026-12-05 회인~수한 사고의 전 열차 분류는 �
   const report = JSON.parse(execFileSync(process.execPath, [new URL('../tools/incident_dry_run.mjs', import.meta.url).pathname], { encoding: 'utf8' }));
   assert.equal(report.totals.trains, report.totals.affected + report.totals.uncertain + report.totals.unaffected);
   assert.equal(report.trainDecisions.length, report.totals.trains);
+  assert.equal(report.uncertain.length, report.totals.uncertain);
   assert.equal(new Set(report.trainDecisions.map(row => row.no)).size, report.totals.trains);
   assert.equal(report.totals.affected, 12);
   assert.equal(report.totals.restrictedDuringClosure, 5);
@@ -146,6 +159,9 @@ test('병천역 사고 Dry Run은 근거 없는 열차를 검토 대상으로 �
   assert.equal(report.totals.trains, report.totals.affected + report.totals.uncertain + report.totals.unaffected);
   assert.ok(report.totals.affected > 0);
   assert.ok(report.totals.uncertain > 0);
+  assert.equal(report.uncertain.length, report.totals.uncertain);
+  assert.ok(report.conservativeDraft.defects.length > 100);
+  assert.ok(report.conservativeDraft.defects.some(defect => defect.code === 'unverified_physical_edge'));
   assert.ok(report.totals.noConfirmedRotationAffected > 0);
   assert.equal(report.conservativeDraft.valid, false);
   assert.ok(report.conservativeDraft.defects.length);

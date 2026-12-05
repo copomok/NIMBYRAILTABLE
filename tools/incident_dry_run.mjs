@@ -71,7 +71,8 @@ const uncoveredAffected = affected.filter(row => !rotations.rotation[row.no]);
 const affectedNumbers = new Set(affected.map(row => row.no));
 const affectedConsists = (rotations.rotationSets || []).filter(set => set.seq.some(no => affectedNumbers.has(String(no))))
   .map(set => ({ id: set.id, normalSequence: set.seq.map(String) }));
-const conservativeDraft = generateConservativePlan({ trains, incident, byLine: corridors, rotationSets: rotations.rotationSets || [] });
+const conservativeDraft = generateConservativePlan({ trains, incident, byLine: corridors,
+  rotationSets: rotations.rotationSets || [], mainlineMap: physicalContext.window.NIMBI_MAINLINE_MAP });
 const turnbackCandidates = findTurnbackCandidates({ trains, incident, byLine: corridors });
 const report = {
   incident, source: { timetableLayers: dataFiles, map: 'MAP_LINES', physicalTrack: 'NIMBI_MAINLINE_MAP', rotations: 'CONFIRMED_ROTATION', relevantLines: [...relevantLines] },
@@ -81,9 +82,9 @@ const report = {
     confirmedRotationAffected: confirmedAffected.length, noConfirmedRotationAffected: uncoveredAffected.length },
   trainDecisions: decisions.map(row => ({ no: row.no, status: row.status,
     incidentWindow: row.status === 'affected' ? classifyIncidentWindow(byNo.get(row.no), row, incident) : null })),
-  affected: affectedWithWindow, affectedConsists, turnbackCandidates, uncertain: uncertain.slice(0, 30), rotation,
+  affected: affectedWithWindow, affectedConsists, turnbackCandidates, uncertain, rotation,
   conservativeDraft: { valid: conservativeDraft.valid,
-    defects: [...conservativeDraft.review, ...conservativeDraft.validation.defects].slice(0, 100),
+    defects: [...conservativeDraft.review, ...conservativeDraft.validation.defects],
     changedTrains: conservativeDraft.entries.filter(entry => entry.disposition === 'cancelled' || entry.disposition === 'held'),
     affectedConsists: conservativeDraft.affectedConsists,
     note: 'Rotation-preserving cancellation plan generated from confirmed consists. Physical turnback and full-network publication remain unverified.' },

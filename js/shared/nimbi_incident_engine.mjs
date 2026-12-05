@@ -210,8 +210,12 @@ export function validateIncident(incident) {
 
 // Every train receives exactly one disposition. This is deliberately a strict
 // publication gate: an incomplete plan remains a draft, never a live overlay.
-export function validateEmergencyPlan({ trains, incident, byLine, rotationSets, entries }) {
+export function validateEmergencyPlan({ trains, incident, byLine, rotationSets, entries, mainlineMap }) {
   const defects = validateIncident(incident).map(code => ({ code }));
+  if (mainlineMap) for (const edge of physicalEdgeEvidence(incident, mainlineMap)) {
+    if (!edge.verified) defects.push({ code: 'unverified_physical_edge', edge: edge.blockedEdge,
+      evidence: edge.matches.map(match => match.evidenceLevel) });
+  }
   const byNo = new Map(trains.map(train => [String(train.no), train]));
   if (byNo.size !== trains.length) defects.push({ code: 'duplicate_source_train' });
   const entriesByNo = new Map();
@@ -271,7 +275,7 @@ export function validateEmergencyPlan({ trains, incident, byLine, rotationSets, 
 
 // Cancel only trips that cannot be kept in a physically continuous confirmed
 // consist. Unknown track/vehicle information remains an explicit review defect.
-export function generateConservativePlan({ trains, incident, byLine, rotationSets }) {
+export function generateConservativePlan({ trains, incident, byLine, rotationSets, mainlineMap }) {
   const byNo = new Map(trains.map(train => [String(train.no), train]));
   const blocked = new Set(incident.blockedEdges || []);
   const relevant = blockedLineNames(blocked, byLine);
@@ -330,6 +334,6 @@ export function generateConservativePlan({ trains, incident, byLine, rotationSet
     return { no, disposition: completed.has(no) ? 'completed' : cancelled.has(no) ? 'cancelled' : 'normal',
       reason: required.has(no) ? 'blocked_track' : cancelled.has(no) ? 'vehicle_link' : null };
   });
-  const validation = validateEmergencyPlan({ trains, incident, byLine, rotationSets, entries });
+  const validation = validateEmergencyPlan({ trains, incident, byLine, rotationSets, entries, mainlineMap });
   return { valid: review.length === 0 && validation.valid, review, validation, entries, affectedConsists: assigned };
 }
