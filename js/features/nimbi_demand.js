@@ -6,8 +6,10 @@
   const stopCache=new WeakMap();
   const stops=t=>{
     if(!t)return[];
-    if(stopCache.has(t))return stopCache.get(t);
-    const timed=(t.stops||[]).filter(x=>toMin(x.arr)!==null||toMin(x.dep)!==null);
+    const source=t.stops||[],cached=stopCache.get(t);
+    if(cached?.source===source)return cached.result;
+    if(cached)clearCache();
+    const timed=source.filter(x=>toMin(x.arr)!==null||toMin(x.dep)!==null);
     // 승객 수요·예약 재고·혼잡도는 실제 영업 정차역에서만 변한다.
     // 기점·종점은 한쪽 시각만 있어도 정차역이며, 중간역은 도착·출발 시각이
     // 모두 있을 때만 정차로 본다. 한쪽 시각만 있거나 '통과' 표기인 역은
@@ -17,13 +19,13 @@
       if(x.arr==='통과'||x.dep==='통과')return false;
       return toMin(x.arr)!==null&&toMin(x.dep)!==null;
     });
-    stopCache.set(t,result);
+    stopCache.set(t,{source,result});
     return result;
   };
   const seenTrains=new Map(),rawCache=new Map(),rawODCache=new Map(),finalCache=new Map(),alternativeCache=new Map();
   const timingCache=new Map(),adjustmentCache=new Map(),transferSourceCache=new Map();
-  const profileCache=new Map(),capacityCache=new WeakMap(),baseCache=new WeakMap();
-  const routePassengerCache=new WeakMap();
+  const profileCache=new Map(),capacityCache=new WeakMap();
+  let baseCache=new WeakMap(),routePassengerCache=new WeakMap();
   let routeIndex=null;
 
   function allTrains(){
@@ -190,6 +192,7 @@
   }
   function rawDemand(train,date){
     seenTrains.set(String(train.no),train);
+    stops(train); // A dated emergency overlay may have replaced the service path.
     const key=`${train.no}|${date}|${g.NIMBI_DEMAND_VERSION}|raw`;
     if(rawCache.has(key))return rawCache.get(key);
     const list=stops(train),ods=[];
@@ -325,6 +328,7 @@
   }
   function buildDemand(train,date){
     seenTrains.set(String(train.no),train);
+    stops(train);
     const key=`${train.no}|${date}|${g.NIMBI_DEMAND_VERSION}|final`;
     if(finalCache.has(key))return finalCache.get(key).map(x=>({...x}));
     const result=rawDemand(train,date).map(od=>{
@@ -337,7 +341,7 @@
   }
   function clearCache(){
     rawCache.clear();rawODCache.clear();finalCache.clear();alternativeCache.clear();timingCache.clear();adjustmentCache.clear();transferSourceCache.clear();
-    profileCache.clear();routeIndex=null;
+    profileCache.clear();routeIndex=null;baseCache=new WeakMap();routePassengerCache=new WeakMap();
   }
   g.NIMBI_Demand={clamp,hash,random,toMin,getStops:stops,getStationDemandProfile:profile,getTrainCapacity:capacity,
     getGamePassengerCount:gamePassengers,getGameRoutePassengerCount:routePassengers,getBaseDemandIndex:baseDemandIndex,getInferredRouteDemandIndex:inferredRouteDemandIndex,

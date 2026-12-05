@@ -62,6 +62,11 @@ c.NIMBI_Inventory.invalidate();
 const passInventory=c.getTrainInventorySnapshot(passTrain,date,now);
 assert.deepEqual(passInventory.stops,['기점','중간 정차','종점'],'재고 구간 경계도 정차역과 일치해야 함');
 assert.equal(passInventory.segmentLoads.length,2,'통과역을 지나도 승객 수는 다음 정차역까지 유지되어야 함');
+passTrain.stops=passTrain.stops.slice(0,3).map((stop,index)=>index===2?{...stop,dep:null}:stop);
+assert.deepEqual(c.NIMBI_Demand.getStops(passTrain).map(x=>x.s),['기점','중간 정차'],
+  '비상운행 단축 시 역 목록 캐시가 원래 종점으로 남지 않아야 함');
+assert.equal(c.buildTrainODDemand(passTrain,date).length,1,
+  '단축 운행 뒤 기존 종점까지의 수요가 재사용되지 않아야 함');
 c.loadTickets=()=>[{id:'standing-gate',trainNo:'gate',travelDate:'2026-08-28',status:'active',fromStn:'서울',toStn:'부산',passengerCount:100,seatClass:'general',seats:[]}];
 const gate={no:'gate',grade:'ITX-마음',stops:[{s:'서울',dep:'08:00'},{s:'부산',arr:'11:00'}]};
 c.NIMBI_Inventory.invalidate();const gateState=c.getSeatInventoryState(gate,'서울','부산','2026-08-28','standing',new Date('2026-07-28T08:00:00'));

@@ -37,6 +37,7 @@
     retired=true;
     if(global.NIMBI_RAIN_PLAN)delete global.NIMBI_RAIN_PLAN;
     global.NIMBI_Inventory?.invalidate?.();
+    global.NIMBI_Demand?.clearCache?.();
     if(typeof navigator!=='undefined')navigator.serviceWorker?.controller?.postMessage({type:'PURGE_ACTIVE_INCIDENT_PLAN'});
     return true;
   }
