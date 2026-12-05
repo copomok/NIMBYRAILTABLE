@@ -694,6 +694,7 @@ function renderDetail(t){
   const arrT=hasTime(last?.arr)?last.arr:last?.dep||'';
   const dur=durStr(depT,arrT);
   const st=trainStats(t);
+  const incidentShortened=window.NIMBI_INCIDENT?.disposition(t)?.startsWith('rain_shortened_');
 
   return `<div class="detail-card" id="dc-${t.no}">
     <div class="detail-head">
@@ -705,6 +706,7 @@ function renderDetail(t){
             <span style="font-size:16px;font-weight:700">${t.dest}행</span>
           </div>
           <div class="detail-meta">${first?.s||''} ${depT} 발 → ${last?.s||''} ${arrT} 착</div>
+          ${incidentShortened?`<div class="detail-meta" style="margin-top:3px;color:var(--orange,#f59e0b)">사고 비상운행 · ${first?.s||''}–${last?.s||''} 구간만 운행</div>`:''}
           <div class="detail-meta" style="margin-top:2px">정차역 ${totalStops}개 &nbsp;·&nbsp; 소요시간 ${fmtDurKor(durMin(depT,arrT))}</div>
         </div>
         <div class="detail-head-actions">
@@ -14260,7 +14262,7 @@ function _rakeHome(seq){
   return (f&&f.boundary&&f.boundary[0])||(f?_rotStart(f).stn:'기타');
 }
 function _rakeGroups(){
-  const incidentKey=window.NIMBI_INCIDENT?.phase()||'normal';
+  const incidentKey=`${window.NIMBI_INCIDENT?.phase()||'normal'}:${window.NIMBI_INCIDENT?.rainPhase()||'normal'}`;
   if(_rakeGroupsIncidentKey!==incidentKey){_rakeGroupsCache=null;_rakeGroupsIncidentKey=incidentKey;}
   if(_rakeGroupsCache)return _rakeGroupsCache;
   const byId={}; Object.values(CONFIRMED_ROTATION).forEach(r=>{byId[r.id]=window.NIMBI_INCIDENT?.effectiveSequence(r.seq)||r.seq;});

@@ -12,7 +12,8 @@
 
   function snapshot(train,date,now=new Date()){
     if(!train)return null;
-    const signature=ticketSig(train.no,date),key=`${train.no}|${date}|${g.NIMBI_DEMAND_VERSION}|${Math.floor(+now/18e5)}`,old=cache.get(key);
+    const incidentState=g.NIMBI_INCIDENT?.disposition(train,date,now)||'normal';
+    const signature=ticketSig(train.no,date),key=`${train.no}|${date}|${g.NIMBI_DEMAND_VERSION}|${Math.floor(+now/18e5)}|${incidentState}`,old=cache.get(key);
     if(old?.signature===signature)return old;
     const stopNames=D().getStops(train).map(x=>x.s),capacity=D().getTrainCapacity(train),length=Math.max(0,stopNames.length-1);
     const segmentLoads=Array(length).fill(0),standingLoads=Array(length).fill(0),userLoads=Array(length).fill(0);

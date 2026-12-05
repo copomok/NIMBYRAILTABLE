@@ -1,4 +1,6 @@
-const CACHE_NAME = 'nimbirail-2026120508';
+const CACHE_NAME = 'nimbirail-2026120509';
+const ACTIVE_INCIDENT_PLAN = '/NIMBYRAILTABLE/data/nimbi_active_incident_plan.js';
+const ACTIVE_INCIDENT_EXPIRES = Date.parse('2026-12-07T04:00:00+09:00');
 const ASSETS = [
   '/NIMBYRAILTABLE/js/shared/nimbi_rail_domain.js',
   '/NIMBYRAILTABLE/',
@@ -33,7 +35,7 @@ const ASSETS = [
   '/NIMBYRAILTABLE/data/nimbi_station_history.js',
   '/NIMBYRAILTABLE/data/nimbi_rail_notices.js',
   '/NIMBYRAILTABLE/data/nimbi_incident_plan.js',
-  '/NIMBYRAILTABLE/data/nimbi_rain_plan.js',
+  '/NIMBYRAILTABLE/data/nimbi_active_incident_plan.js',
   '/NIMBYRAILTABLE/assets/notices/20261205-06-rain-shadow-audit.csv',
   '/NIMBYRAILTABLE/reports/2026-12-05-major-incident-shadow.md',
   '/NIMBYRAILTABLE/data/nimbi_pax.js',
@@ -101,7 +103,8 @@ const ASSETS = [
 
 self.addEventListener('install', e => {
   e.waitUntil(
-    caches.open(CACHE_NAME).then(cache => cache.addAll(ASSETS))
+    caches.open(CACHE_NAME).then(cache => cache.addAll(ASSETS.filter(path =>
+      path !== ACTIVE_INCIDENT_PLAN || Date.now() < ACTIVE_INCIDENT_EXPIRES)))
   );
   self.skipWaiting();
 });
@@ -110,8 +113,22 @@ self.addEventListener('activate', e => {
   e.waitUntil(
     caches.keys()
       .then(keys => Promise.all(keys.filter(k => k !== CACHE_NAME).map(k => caches.delete(k))))
+      .then(async () => {
+        if(Date.now() < ACTIVE_INCIDENT_EXPIRES)return;
+        const cache=await caches.open(CACHE_NAME);
+        for(const request of await cache.keys())
+          if(new URL(request.url).pathname===ACTIVE_INCIDENT_PLAN)await cache.delete(request);
+      })
       .then(() => self.clients.claim())
   );
+});
+
+self.addEventListener('message', e => {
+  if(e.data?.type!=='PURGE_ACTIVE_INCIDENT_PLAN'||Date.now()<ACTIVE_INCIDENT_EXPIRES)return;
+  e.waitUntil(caches.open(CACHE_NAME).then(async cache => {
+    for(const request of await cache.keys())
+      if(new URL(request.url).pathname===ACTIVE_INCIDENT_PLAN)await cache.delete(request);
+  }));
 });
 
 // 우리 앱 파일(ASSETS)만 네트워크 우선으로 캐싱.
@@ -128,6 +145,7 @@ self.addEventListener('fetch', e => {
     // 외부 리소스(폰트 등): 캐시 저장 없이 그냥 네트워크로 패스
     return;
   }
+  if (url.pathname === ACTIVE_INCIDENT_PLAN && Date.now() >= ACTIVE_INCIDENT_EXPIRES) return;
 
   e.respondWith(
     fetch(e.request)

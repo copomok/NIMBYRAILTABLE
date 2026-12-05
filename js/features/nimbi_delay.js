@@ -527,7 +527,7 @@ const _SIM_DISPATCH_CAP=15;
 // ── 편성 회차 선행열차 맵(같은 날 연쇄 지연) ──
 let _simRotPredCache=null,_simRotSuccCache=null,_simRotIncidentKey='';
 function _simRotRefreshIncident(){
-  const key=window.NIMBI_INCIDENT?.phase()||'normal';
+  const key=`${window.NIMBI_INCIDENT?.phase()||'normal'}:${window.NIMBI_INCIDENT?.rainPhase()||'normal'}`;
   if(key!==_simRotIncidentKey){_simRotIncidentKey=key;_simRotPredCache=null;_simRotSuccCache=null;}
 }
 function _simRotPred(){
