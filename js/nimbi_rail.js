@@ -3334,11 +3334,13 @@ function updateMapTrains(){
   // 기존 열차 레이어 제거
   const old=svgEl.querySelector('#train-layer');
   if(old)old.remove();
-  const oldIncident=svgEl.querySelector('#incident-layer');
-  if(oldIncident)oldIncident.remove();
-  const incidentOverlay=window.NIMBI_INCIDENT?.incident;
-  if(window.NIMBI_INCIDENT?.phase()==='restricted'&&incidentOverlay&&
-    (MAP_LINES[_mapCurrentLine]?.name===incidentOverlay.line||['all','allregions'].includes(_mapCurrentLine))){
+  svgEl.querySelectorAll('#incident-layer').forEach(node=>node.remove());
+  const incidentOverlays=[
+    window.NIMBI_INCIDENT?.phase()==='restricted'?window.NIMBI_INCIDENT.incident:null,
+    window.NIMBI_INCIDENT?.rainPhase()==='restricted'?window.NIMBI_INCIDENT.rainShadow:null
+  ].filter(Boolean);
+  for(const incidentOverlay of incidentOverlays)if(
+    MAP_LINES[_mapCurrentLine]?.name===incidentOverlay.line||['all','allregions'].includes(_mapCurrentLine)){
     const [from,to]=incidentOverlay.between||[];
     const a=_mapStnPos?.[from],b=_mapStnPos?.[to];
     if(a&&b){

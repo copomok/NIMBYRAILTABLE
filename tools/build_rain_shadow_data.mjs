@@ -24,7 +24,7 @@ for(const segment of report.segments){
 }
 const payload={id:report.id,line:report.line,between:report.between,from:report.from,to:report.to,
   status:'shadow',source:'tools/incident_rain_shadow.mjs',counts:report.counts,dates};
-const script=`/* Generated shadow audit. Not an active train-operation override. */\nwindow.NIMBI_RAIN_PLAN=Object.freeze(${JSON.stringify(payload)});\n`;
+const script=`/* Generated dated audit. The runtime conservatively holds unresolved trips; no partial trip is authorized. */\nwindow.NIMBI_RAIN_PLAN=Object.freeze(${JSON.stringify(payload)});\n`;
 const q=value=>`"${String(value??'').replace(/"/g,'""')}"`;
 const rows=[['운행일','열차번호','검토 상태','후보 출발역','후보 도착역','비고']];
 for(const segment of report.segments)for(const row of segment.treatments){

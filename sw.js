@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nimbirail-2026120506';
+const CACHE_NAME = 'nimbirail-2026120507';
 const ASSETS = [
   '/NIMBYRAILTABLE/js/shared/nimbi_rail_domain.js',
   '/NIMBYRAILTABLE/',
@@ -33,6 +33,8 @@ const ASSETS = [
   '/NIMBYRAILTABLE/data/nimbi_station_history.js',
   '/NIMBYRAILTABLE/data/nimbi_rail_notices.js',
   '/NIMBYRAILTABLE/data/nimbi_incident_plan.js',
+  '/NIMBYRAILTABLE/data/nimbi_rain_plan.js',
+  '/NIMBYRAILTABLE/assets/notices/20261205-06-rain-shadow-audit.csv',
   '/NIMBYRAILTABLE/reports/2026-12-05-major-incident-shadow.md',
   '/NIMBYRAILTABLE/data/nimbi_pax.js',
   '/NIMBYRAILTABLE/data/nimbi_train_demand.js',

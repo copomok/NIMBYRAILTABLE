@@ -22,6 +22,7 @@ function runtime(at) {
   const context = { Date: FixedDate, NOTICES: [], setInterval() {}, document: { getElementById: id => id === 'incident-home-banner' ? host : null } };
   context.window = context;
   vm.createContext(context);
+  vm.runInContext(fs.readFileSync(new URL('../data/nimbi_rain_plan.js',import.meta.url),'utf8'),context);
   vm.runInContext(source, context);
   return { api: context.NIMBI_INCIDENT, notices: context.NOTICES, host };
 }
@@ -88,20 +89,35 @@ test('열차 위치·길찾기·단일/환승/여행 예매와 좌석 재고가 
   assert.match(operations, /<h2>\$\{E\(event\.line\)\} \$\{E\(between\)\}<\/h2>/);
   assert.doesNotMatch(operations, /<h2>보은선 회인–수한<\/h2>/);
   assert.match(operations, /rainShadow/);
-  assert.match(operations, /실제 열차 운휴·예매 제한에는 적용하지 않았습니다/);
+  assert.match(operations, /운행 보류 및 예매 제한합니다/);
 });
 
-test('회덕–대전 폭우 재현은 18:20 Shadow로 기록하되 미검증 운휴를 강제하지 않는다', () => {
+test('회덕–대전 폭우는 18:20부터 미확정 열차를 보수적으로 제한한다', () => {
   const api=runtime('2026-12-05T18:20:00+09:00').api;
   const report=JSON.parse(execFileSync(process.execPath,[new URL('../tools/incident_rain_shadow.mjs',import.meta.url).pathname],{encoding:'utf8'}));
   assert.equal(api.rainShadow.occurredAt,'2026-12-05T18:20:00+09:00');
   assert.equal(api.rainShadow.reopenedAt,'2026-12-06T11:00:00+09:00');
-  assert.equal(api.rainShadow.mode,'shadow');
+  assert.equal(api.rainShadow.mode,'safety_hold');
   assert.equal(api.rainShadow.id,report.id);
   assert.equal(api.rainShadow.restrictedDuringClosure,report.counts.restrictedDuringClosure);
   assert.equal(api.rainShadow.partialCandidates,report.segments.reduce((sum,row)=>sum+row.partialCandidates.length,0));
   assert.equal(api.rainShadow.rotationCompatiblePairs,report.segments.reduce((sum,row)=>sum+row.rotationCompatiblePartialPairs.length,0));
-  assert.equal(api.isCancelled({no:'120'},'2026-12-05'),false);
+  assert.equal(api.isCancelled({no:'120'},'2026-12-05'),true);
+  assert.equal(api.isCancelled({no:'1424'},'2026-12-05'),true);
+  assert.equal(api.isCancelled({no:'1402'},'2026-12-06'),true);
+  assert.equal(runtime('2026-12-05T18:19:59+09:00').api.isCancelled({no:'120'},'2026-12-05'),false);
+  const during=runtime('2026-12-06T10:59:59+09:00');
+  assert.equal(during.api.rainPhase(),'restricted');
+  assert.match(during.host.innerHTML,/회덕–대전 구간 운행 중단/);
+  const after=runtime('2026-12-06T11:00:00+09:00');
+  assert.equal(after.api.rainPhase(),'closed');
+  assert.equal(after.host.innerHTML,'');
+  assert.ok(after.notices.some(item=>item.title.includes('회덕–대전')));
+  assert.equal(api.isCancelled({no:'1'},'2026-12-05'),false);
+  for(const [date,row] of Object.entries(api.rainPlan.dates)){
+    for(const no of Object.keys(row.treatments))
+      assert.equal(api.isCancelled({no},date),true,`${date}:${no} must be held`);
+  }
 });
 
 test('폭우 Shadow 전수 검토표는 날짜별 상태와 부분 운행 후보를 재현한다', () => {

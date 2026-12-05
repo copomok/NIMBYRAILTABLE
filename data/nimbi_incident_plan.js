@@ -15,7 +15,7 @@
     id:'shadow-2026-12-05-06-heavy-rain-hoedeok-daejeon',
     type:'폭우로 인한 선로 시설 장애',line:'경부선',between:Object.freeze(['회덕','대전']),
     occurredAt:'2026-12-05T18:20:00+09:00',reopenedAt:'2026-12-06T11:00:00+09:00',
-    mode:'shadow',restrictedDuringClosure:89,partialCandidates:67,rotationCompatiblePairs:7,
+    mode:'safety_hold',restrictedDuringClosure:89,partialCandidates:67,rotationCompatiblePairs:7,
     report:'reports/2026-12-05-06-heavy-rain-shadow.md'
   });
   function serviceDay(now=new Date()){
@@ -29,22 +29,44 @@
     return now.getTime()<Date.parse(incident.reopenedAt)?'restricted':'recovered';
   }
   function disposition(train,date=serviceDay(),now=new Date()){
-    if(!train||date!==incident.date||now.getTime()<Date.parse(incident.occurredAt))return null;
+    if(!train)return null;
     const no=String(train.no||train);
-    if(cancelled.has(no))return incident.indirectlyCancelled.includes(no)?'indirect_cancelled':'cancelled';
+    if(date===incident.date&&now.getTime()>=Date.parse(incident.occurredAt)&&cancelled.has(no))
+      return incident.indirectlyCancelled.includes(no)?'indirect_cancelled':'cancelled';
+    // A failed or uncertain emergency plan is never treated as permission to
+    // traverse the closed segment. The dated audit is the sole restriction list.
+    const row=global.NIMBI_RAIN_PLAN?.dates?.[date];
+    if(row&&now.getTime()>=Date.parse(rainShadow.occurredAt)){
+      const treatment=row.treatments[no];
+      if(treatment)return `rain_${treatment}`;
+    }
     return null;
+  }
+  function rainPhase(now=new Date()){
+    const at=now.getTime();
+    return at<Date.parse(rainShadow.occurredAt)?'normal':at<Date.parse(rainShadow.reopenedAt)?'restricted':'closed';
   }
   function renderHomeBanner(){
     if(typeof document==='undefined')return;
     const host=document.getElementById('incident-home-banner');if(!host)return;
     const current=phase();
-    if(current==='normal'||current==='closed'){host.innerHTML='';return;}
+    const rain=rainPhase();
+    if(rain==='restricted'){
+      const count=Object.values(global.NIMBI_RAIN_PLAN?.dates||{}).reduce((sum,row)=>
+        sum+Object.keys(row.treatments||{}).length,0);
+      host.innerHTML=`<section class="incident-banner" role="status"><div><small>사고 시뮬레이션 · 경부선</small>
+        <strong>회덕–대전 구간 운행 중단</strong><p>안전 검토 대상 열차 운행 보류 ${count}편 · 12월 6일 11:00 재개 예정</p></div>
+        <button type="button" onclick="switchTab('control')">비상운행 보기</button></section>`;
+      return;
+    }
+    // A restored incident remains in the historical notice, not as a live alert.
+    if(current!=='restricted'){host.innerHTML='';return;}
     host.innerHTML=`<section class="incident-banner" role="status">
       <div><small>사고 시뮬레이션 · 보은선</small><strong>${current==='restricted'?'회인–수한 구간 운행 중단':'회인–수한 구간 운행 재개'}</strong>
       <p>${current==='restricted'?`운휴 ${cancelled.size}편 · 18:30 재개 예정`:`18:30부터 구간 운행 재개 · 당일 운휴 ${cancelled.size}편 유지`}</p></div>
       <button type="button" onclick="switchTab('notice')">운행 조정 보기</button></section>`;
   }
-  global.NIMBI_INCIDENT={incident,rainShadow,rainPlan:global.NIMBI_RAIN_PLAN||null,serviceDay,phase,disposition,
+  global.NIMBI_INCIDENT={incident,rainShadow,rainPlan:global.NIMBI_RAIN_PLAN||null,serviceDay,phase,rainPhase,disposition,
     isCancelled:(train,date,now)=>!!disposition(train,date,now),
     effectiveSequence:(numbers,date=serviceDay(),now=new Date())=>numbers.map(String).filter(no=>!disposition(no,date,now)),
     affectedNumbers:[...cancelled],renderHomeBanner};
@@ -67,9 +89,18 @@
 <a href="assets/notices/20261205-boeun-incident-adjustments.csv" download>전체 조정 내역 CSV 다운로드</a><br>
 <a href="reports/2026-12-05-major-incident-shadow.md" target="_blank" rel="noopener noreferrer">전체 열차·편성 검증 내역 보기</a>`
   };
+  const rainNotice={
+    date:'2026-12-05',cat:'service',title:'[사고 시뮬레이션] 경부선 회덕–대전 폭우 운행 중단',
+    body:`실제 사고가 아닌 님비레일 폭우 시뮬레이션입니다.<br><br>12월 5일 18:20부터 12월 6일 11:00까지 회덕–대전 구간의 양방향 운행을 중단합니다. 원본 시간표는 유지합니다.<br><br>
+<div class="n-warn">운행 중단: 회덕–대전 · 재개: 12월 6일 11:00</div><br>
+정차 경로로 차단 구간을 지나는 열차와 경로·차량 위치를 확정하지 못한 열차는 안전을 위해 해당 운행일에 운행 보류로 표시합니다. 검증된 회차 계획이 없는 부분 운행 후보도 임의로 운행시키지 않습니다. 경로 미확정 열차 중 실제로는 이 구간을 지나지 않는 열차가 포함될 수 있습니다.<br><br>
+<a href="assets/notices/20261205-06-rain-shadow-audit.csv" download>날짜별 전체 열차 검토표 CSV</a><br>
+<a href="reports/2026-12-05-06-heavy-rain-shadow.md" target="_blank" rel="noopener noreferrer">시뮬레이션 검증 보고서</a>`
+  };
   function ensureNotice(){
-    if(typeof NOTICES==='undefined'||phase()==='normal')return;
-    if(!NOTICES.some(item=>item.title===notice.title))NOTICES.push(notice);
+    if(typeof NOTICES==='undefined')return;
+    if(phase()!=='normal'&&!NOTICES.some(item=>item.title===notice.title))NOTICES.push(notice);
+    if(rainPhase()!=='normal'&&!NOTICES.some(item=>item.title===rainNotice.title))NOTICES.push(rainNotice);
   }
   ensureNotice();
   setInterval(()=>{
