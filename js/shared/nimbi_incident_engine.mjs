@@ -93,10 +93,15 @@ export function physicalEdgeEvidence(incident, mainlineMap) {
           && sourceTrackIds.length > 0 && !route.unverifiedSegments?.includes(index);
         const serviceShape = route.representativeKinds?.[index] === 'route-confirmed'
           && route.routeSegments?.[index]?.length >= 2;
+        const userConfirmed = (incident.confirmedDisplayEdges || []).includes(blockedEdge)
+          && incident.displayConfirmation?.by === 'user'
+          && incident.displayConfirmation?.at
+          && route.representativeKinds?.[index] === 'representative'
+          && route.displaySegments?.[index]?.length >= 2;
         matches.push({ routeId: route.id, from: a, to: b, kind: route.representativeKinds?.[index] || 'unknown',
           sourceTrackIds, geometryPoints: geometry?.length || 0,
-          evidenceLevel: exact ? 'physical_topology' : serviceShape ? 'confirmed_service_shape' : 'display_only',
-          verified: exact });
+          evidenceLevel: exact ? 'physical_topology' : userConfirmed ? 'user_confirmed_display' : serviceShape ? 'confirmed_service_shape' : 'display_only',
+          verified: exact || !!userConfirmed });
       }
     }
     return { blockedEdge, sourceVersion: mainlineMap?.source?.sourceVersion || null,
@@ -223,6 +228,40 @@ export function assessIncidentEntry(train, decision, incident) {
     from:stationId(stops[i]),to:stationId(stops[i + 1]) };
 }
 
+// A passenger-service truncation candidate must end at an already scheduled
+// call before the blocked edge. This is NOT a verified vehicle turnback plan.
+export function proposeShortenedPrefix(train, decision, incident) {
+  if (classifyIncidentWindow(train,decision,incident) !== 'restricted') return null;
+  const at=Date.parse(incident.occurredAt), origin=stopInstant(train.stops?.[0]?.dep,incident);
+  if (!Number.isFinite(origin)) return null;
+  for (let i=decision.firstBlockedLeg;i>=1;i--) {
+    const stop=train.stops[i],arrival=stopInstant(stop?.arr,incident);
+    if (minutes(stop?.dep)===null || arrival===null) continue;
+    if (origin<at && arrival<=at) continue;
+    return {no:String(train.no),from:stationId(train.stops[0]),to:stationId(stop),
+      originalTo:stationId(train.stops.at(-1)),arrival:stop.arr,
+      retainedStops:train.stops.slice(0,i+1),
+      reason:'scheduled_call_before_block',requiresTurnbackVerification:true};
+  }
+  return null;
+}
+
+// A suffix may start on the far side only when a validated consist is already
+// there. Never publish this candidate by itself or create a vehicle at origin.
+export function proposeShortenedSuffix(train, decision, incident) {
+  if (classifyIncidentWindow(train,decision,incident) !== 'restricted') return null;
+  const at=Date.parse(incident.occurredAt),stops=train.stops||[];
+  for (let i=decision.firstBlockedLeg+1;i<stops.length-1;i++) {
+    const start=stopInstant(stops[i]?.dep,incident);
+    if (start===null || start<at) continue;
+    return {no:String(train.no),from:stationId(stops[i]),to:stationId(stops.at(-1)),
+      originalFrom:stationId(stops[0]),departure:stops[i].dep,
+      retainedStops:stops.slice(i),reason:'scheduled_call_after_block',
+      requiresVehicleOnFarSide:true};
+  }
+  return null;
+}
+
 export function validateIncident(incident) {
   const issues = [];
   const from = Date.parse(incident.occurredAt), to = Date.parse(incident.reopenAt);
@@ -230,6 +269,9 @@ export function validateIncident(incident) {
   else if (to - from < INCIDENT_LIMITS.minimumRecoveryMinutes * 60000 || to - from > INCIDENT_LIMITS.maximumRecoveryMinutes * 60000) issues.push('recovery_out_of_range');
   if (!Array.isArray(incident.blockedEdges) || !incident.blockedEdges.length) issues.push('missing_blocked_edges');
   if (!incident.id || !incident.type) issues.push('missing_identity');
+  if ((incident.confirmedDisplayEdges || []).some(edge => !incident.blockedEdges?.includes(edge)) ||
+    (incident.confirmedDisplayEdges?.length && (incident.displayConfirmation?.by !== 'user' || !incident.displayConfirmation?.at)))
+    issues.push('invalid_display_confirmation');
   return issues;
 }
 

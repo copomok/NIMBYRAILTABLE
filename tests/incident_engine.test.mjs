@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { buildCorridorIndex, blockedLineNames, classifyIncidentWindow, classifyTrain, edgeId, findTurnbackCandidates, generateConservativePlan, physicalEdgeEvidence, resolveLeg, validateConsists, validateEmergencyPlan, validateIncident } from '../js/shared/nimbi_incident_engine.mjs';
+import { buildCorridorIndex, blockedLineNames, classifyIncidentWindow, classifyTrain, edgeId, findTurnbackCandidates, generateConservativePlan, physicalEdgeEvidence, proposeShortenedPrefix, resolveLeg, validateConsists, validateEmergencyPlan, validateIncident } from '../js/shared/nimbi_incident_engine.mjs';
 
 test('인게임 선로 출처가 있는 정확 구간만 물리 선로 근거로 인정한다', () => {
   const incident = { line: '시험선', blockedEdges: [edgeId('가', '나')] };
@@ -14,6 +14,23 @@ test('인게임 선로 출처가 있는 정확 구간만 물리 선로 근거로
   assert.equal(physicalEdgeEvidence(incident, { routes: [{ ...route, representativeKinds: ['route-confirmed'], routeSegments: [[[0, 0], [1, 1]]] }] })[0].verified, false);
   assert.equal(physicalEdgeEvidence(incident, { routes: [{ ...route, segmentSources: [[]] }] })[0].verified, false);
   assert.equal(physicalEdgeEvidence(incident, { routes: [{ ...route, unverifiedSegments: [0] }] })[0].verified, false);
+});
+
+test('직접 확인된 표시 선형은 해당 구간에만 선로 근거로 인정하고 출처를 구분한다', () => {
+  const edge=edgeId('회덕','대전');
+  const route={id:'gyeongbu:0',line:'경부선',stations:[{name:'회덕'},{name:'대전'}],
+    representativeKinds:['representative'],segments:[null],segmentSources:[[]],
+    displaySegments:[[[127.421396,36.367217],[127.434288,36.331926]]]};
+  const incident={id:'rain',type:'폭우',line:'경부선',blockedEdges:[edge],
+    occurredAt:'2026-12-05T18:20:00+09:00',reopenAt:'2026-12-06T11:00:00+09:00',
+    confirmedDisplayEdges:[edge],displayConfirmation:{by:'user',at:'2026-12-05'}};
+  const evidence=physicalEdgeEvidence(incident,{routes:[route]})[0];
+  assert.equal(evidence.verified,true);
+  assert.equal(evidence.matches[0].evidenceLevel,'user_confirmed_display');
+  assert.deepEqual(evidence.matches[0].sourceTrackIds,[]);
+  assert.equal(physicalEdgeEvidence({...incident,confirmedDisplayEdges:[]},{routes:[route]})[0].verified,false);
+  assert.deepEqual(validateIncident(incident),[]);
+  assert.ok(validateIncident({...incident,displayConfirmation:undefined}).includes('invalid_display_confirmation'));
 });
 
 const map = buildCorridorIndex({ branch: { name: '시험선', routes: [{ stations: [{ n: '가' }, { n: '나' }, { n: '다' }] }] } });
@@ -72,6 +89,18 @@ test('사고 전 통과·차단 중 통과·복구 후 통과를 구분한다', 
   assert.equal(classifyIncidentWindow(trip('9:30', '9:50'), decision, incident), 'already_clear');
   assert.equal(classifyIncidentWindow(trip('17:50', '18:05'), decision, incident), 'restricted');
   assert.equal(classifyIncidentWindow(trip('18:00', '18:20'), decision, incident), 'after_reopen');
+});
+
+test('구간 단축 후보는 차단 선로 전 원래 정차역에서만 끝난다', () => {
+  const incident={occurredAt:'2026-12-05T10:00:00+09:00',reopenAt:'2026-12-05T18:00:00+09:00'};
+  const decision={status:'affected',firstBlockedLeg:1,blockedLegs:[1]};
+  const original=train('3',[stop('가',null,'10:30'),stop('나','10:45','10:46'),stop('다','11:00',null)]);
+  const candidate=proposeShortenedPrefix(original,decision,incident);
+  assert.equal(candidate.to,'나');
+  assert.deepEqual(candidate.retainedStops,original.stops.slice(0,2));
+  assert.equal(candidate.requiresTurnbackVerification,true);
+  assert.equal(proposeShortenedPrefix(train('4',[stop('나',null,'10:30'),stop('다','11:00',null)]),
+    {status:'affected',firstBlockedLeg:0,blockedLegs:[0]},incident),null);
 });
 
 test('04:00 운행일과 자정 이후 통과를 실제 날짜로 판정한다', () => {
@@ -167,17 +196,33 @@ test('보은선 선로를 공유하는 서울–보은 열차도 노선 표기�
   for(const no of directlyRestricted)assert.ok(cancelled.has(no),`차단 중 운행 ${no} 누락`);
 });
 
-test('회덕–대전 18:10 폭우 Shadow는 두 영업일과 미검증 선로·편성을 드러낸다', () => {
+test('회덕–대전 18:20 폭우 Shadow는 두 영업일과 구간 단축 후보를 분리한다', () => {
   const report=JSON.parse(execFileSync(process.execPath,[new URL('../tools/incident_rain_shadow.mjs',import.meta.url).pathname],{encoding:'utf8'}));
-  assert.equal(report.durationMinutes,1010);
+  assert.equal(report.durationMinutes,1000);
   assert.deepEqual(report.between,['회덕','대전']);
-  assert.equal(report.from,'2026-12-05T18:10:00+09:00');
+  assert.equal(report.from,'2026-12-05T18:20:00+09:00');
   assert.equal(report.counts.timetableInstances,3814);
   assert.equal(report.counts.directlyAffected,344);
-  assert.equal(report.counts.restrictedDuringClosure,90);
-  assert.ok(report.segments.every(row=>!row.physicalVerified));
-  assert.equal(report.segments[0].closureEntryCounts.approaching_blocked_leg,12);
-  assert.equal(report.segments[0].approachingTrainKeys.length,12);
+  assert.equal(report.counts.restrictedDuringClosure,89);
+  assert.ok(report.segments.every(row=>row.physicalVerified));
+  assert.ok(report.segments.every(row=>row.directStopPairAudit.missed.length===0));
+  assert.equal(report.segments[0].closureEntryCounts.approaching_blocked_leg,11);
+  assert.equal(report.segments[0].approachingTrainKeys.length,11);
+  assert.equal(report.segments[0].partialCandidates.length,37);
+  assert.equal(report.segments[1].partialCandidates.length,30);
+  assert.equal(report.segments[0].rotationCompatiblePartialPairs.length,3);
+  assert.equal(report.segments[1].rotationCompatiblePartialPairs.length,4);
+  for(const segment of report.segments)for(const pair of segment.rotationCompatiblePartialPairs){
+    assert.equal(pair.first.to,pair.second.from);
+    assert.equal(pair.verified.continuousConsist,true);
+    assert.equal(pair.verified.noBlockedEdge,true);
+    assert.equal(pair.requiresTurnbackVerification,true);
+  }
+  for(const segment of report.segments)for(const candidate of segment.partialCandidates){
+    assert.notEqual(candidate.to,candidate.originalTo);
+    assert.equal(candidate.retainedStops.at(-1),candidate.to);
+    assert.equal(candidate.requiresTurnbackVerification,true);
+  }
   assert.equal(report.segments[0].publishable,false);
   assert.equal(report.segments[1].publishable,false);
   assert.equal(report.publishable,false);

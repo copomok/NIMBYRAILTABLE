@@ -91,14 +91,16 @@ test('열차 위치·길찾기·단일/환승/여행 예매와 좌석 재고가 
   assert.match(operations, /실제 열차 운휴·예매 제한에는 적용하지 않았습니다/);
 });
 
-test('회덕–대전 폭우 재현은 18:10 Shadow로 기록하되 미검증 운휴를 강제하지 않는다', () => {
+test('회덕–대전 폭우 재현은 18:20 Shadow로 기록하되 미검증 운휴를 강제하지 않는다', () => {
   const api=runtime('2026-12-05T18:20:00+09:00').api;
   const report=JSON.parse(execFileSync(process.execPath,[new URL('../tools/incident_rain_shadow.mjs',import.meta.url).pathname],{encoding:'utf8'}));
-  assert.equal(api.rainShadow.occurredAt,'2026-12-05T18:10:00+09:00');
+  assert.equal(api.rainShadow.occurredAt,'2026-12-05T18:20:00+09:00');
   assert.equal(api.rainShadow.reopenedAt,'2026-12-06T11:00:00+09:00');
   assert.equal(api.rainShadow.mode,'shadow');
   assert.equal(api.rainShadow.id,report.id);
   assert.equal(api.rainShadow.restrictedDuringClosure,report.counts.restrictedDuringClosure);
+  assert.equal(api.rainShadow.partialCandidates,report.segments.reduce((sum,row)=>sum+row.partialCandidates.length,0));
+  assert.equal(api.rainShadow.rotationCompatiblePairs,report.segments.reduce((sum,row)=>sum+row.rotationCompatiblePartialPairs.length,0));
   assert.equal(api.isCancelled({no:'120'},'2026-12-05'),false);
 });
 

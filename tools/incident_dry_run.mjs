@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import vm from 'node:vm';
-import { assessIncidentEntry, buildCorridorIndex, blockedLineNames, classifyIncidentWindow, classifyTrain, edgeId, findTurnbackCandidates, generateConservativePlan, physicalEdgeEvidence, validateConsists, validateIncident } from '../js/shared/nimbi_incident_engine.mjs';
+import { assessIncidentEntry, buildCorridorIndex, blockedLineNames, classifyIncidentWindow, classifyTrain, edgeId, findTurnbackCandidates, generateConservativePlan, physicalEdgeEvidence, proposeShortenedPrefix, proposeShortenedSuffix, stationId, validateConsists, validateIncident } from '../js/shared/nimbi_incident_engine.mjs';
 
 // Shadow-only scenario: never mutates the normal timetable, live booking data,
 // notices, or vehicle allocations. Use --line= --between=A,B --start= --reopen=
@@ -53,6 +53,10 @@ const incident = {
   blockedEdges: [edgeId(...between)],
   mode: 'shadow',
 };
+if (argument('confirm-display-edge') === 'user') {
+  incident.confirmedDisplayEdges=[edgeId(...between)];
+  incident.displayConfirmation={by:'user',at:'2026-12-05',scope:`${incident.line}:${between.join('–')}`};
+}
 const incidentIssues = validateIncident(incident);
 if (incidentIssues.length) throw new Error(`Invalid incident: ${incidentIssues.join(', ')}`);
 const physicalEvidence = physicalEdgeEvidence(incident, physicalContext.window.NIMBI_MAINLINE_MAP);
@@ -61,22 +65,57 @@ const relevantLines = blockedLineNames(blocked, corridors);
 if(!relevantLines.has(incident.line))throw new Error('Selected edge does not exist on the requested mapped line');
 const decisions = trains.map(train => classifyTrain(train, blocked, corridors, relevantLines));
 const affected = decisions.filter(row => row.status === 'affected');
+const affectedNumbers=new Set(affected.map(row=>row.no));
+const directStopPairMatches=trains.filter(train=>train.stops?.slice(1).some((stop,index)=>
+  blocked.has(edgeId(stationId(train.stops[index]),stationId(stop))))).map(train=>String(train.no));
+const missedDirectStopPairs=directStopPairMatches.filter(no=>!affectedNumbers.has(no));
 const byNo = new Map(trains.map(train => [String(train.no), train]));
 const affectedWithWindow = affected.map(row => ({ ...row, incidentWindow: classifyIncidentWindow(byNo.get(row.no), row, incident),
   closureEntry: assessIncidentEntry(byNo.get(row.no),row,incident) }));
+const partialCandidates=affectedWithWindow.flatMap(row=>{
+  const candidate=proposeShortenedPrefix(byNo.get(row.no),row,incident);
+  return candidate?[{...candidate,retainedStops:candidate.retainedStops.map(stop=>stop.s)}]:[];
+});
+const farSideCandidates=affectedWithWindow.flatMap(row=>{
+  const candidate=proposeShortenedSuffix(byNo.get(row.no),row,incident);
+  return candidate?[{...candidate,retainedStops:candidate.retainedStops.map(stop=>stop.s)}]:[];
+});
 const uncertain = decisions.filter(row => row.status === 'review_required');
 const unaffected = decisions.filter(row => row.status === 'unaffected');
 const rotation = validateConsists(trains, rotations.rotationSets || []);
 const confirmedAffected = affected.filter(row => rotations.rotation[row.no]);
 const uncoveredAffected = affected.filter(row => !rotations.rotation[row.no]);
-const affectedNumbers = new Set(affected.map(row => row.no));
 const affectedConsists = (rotations.rotationSets || []).filter(set => set.seq.some(no => affectedNumbers.has(String(no))))
   .map(set => ({ id: set.id, normalSequence: set.seq.map(String) }));
+const prefixByNo=new Map(partialCandidates.map(row=>[row.no,row]));
+const suffixByNo=new Map(farSideCandidates.map(row=>[row.no,row]));
+const windowByNo=new Map(affectedWithWindow.map(row=>[row.no,row.incidentWindow]));
+const rotationCompatiblePartialPairs=[];
+for(const set of affectedConsists)for(let i=0;i+1<set.normalSequence.length;i++){
+  const firstNo=set.normalSequence[i],secondNo=set.normalSequence[i+1];
+  const first=prefixByNo.get(firstNo),second=suffixByNo.get(secondNo);
+  if(!first||!second||first.to!==second.from)continue;
+  const firstTrain=byNo.get(firstNo),secondTrain=byNo.get(secondNo);
+  const cutFirst=firstTrain.stops.slice(0,first.retainedStops.length),cutSecond=secondTrain.stops.slice(secondTrain.stops.length-second.retainedStops.length);
+  const adjustedFirst={...firstTrain,stops:cutFirst},adjustedSecond={...secondTrain,stops:cutSecond};
+  const keepers=set.normalSequence.filter(no=>windowByNo.get(no)==='restricted');
+  const otherRestricted=keepers.filter(no=>no!==firstNo&&no!==secondNo);
+  const overrides=new Map([[firstNo,adjustedFirst],[secondNo,adjustedSecond]]);
+  const consistCheck=validateConsists(trains,[{id:set.id,seq:set.normalSequence}],overrides);
+  const pathChecks=[adjustedFirst,adjustedSecond].map(train=>classifyTrain(train,blocked,corridors,relevantLines));
+  const safePath=pathChecks.every(result=>result.status==='unaffected');
+  if(!otherRestricted.length&&consistCheck.valid&&safePath)rotationCompatiblePartialPairs.push({consist:set.id,
+    originalSequence:set.normalSequence,first:{no:firstNo,from:first.from,to:first.to,arrival:first.arrival},
+    second:{no:secondNo,from:second.from,to:second.to,departure:second.departure},
+    verified:{continuousConsist:true,noBlockedEdge:true,noOtherRestrictedTrip:true},
+    requiresTurnbackVerification:true});
+}
 const conservativeDraft = generateConservativePlan({ trains, incident, byLine: corridors,
   rotationSets: rotations.rotationSets || [], mainlineMap: physicalContext.window.NIMBI_MAINLINE_MAP });
 const turnbackCandidates = findTurnbackCandidates({ trains, incident, byLine: corridors });
 const publicationChecks = {
   physicalEdgesVerified: physicalEvidence.length === incident.blockedEdges.length && physicalEvidence.every(edge => edge.verified),
+  directStopPairsCovered: missedDirectStopPairs.length === 0,
   routesClassified: uncertain.length === 0 && decisions.length === trains.length,
   affectedConsistsKnown: uncoveredAffected.length === 0,
   normalConsistsValid: rotation.valid,
@@ -87,13 +126,14 @@ const publicationChecks = {
 const publishable = Object.values(publicationChecks).every(Boolean);
 const report = {
   incident, source: { timetableLayers: dataFiles, map: 'MAP_LINES', physicalTrack: 'NIMBI_MAINLINE_MAP', rotations: 'CONFIRMED_ROTATION', relevantLines: [...relevantLines] },
-  physicalEvidence,
+  physicalEvidence,directStopPairAudit:{matches:directStopPairMatches,missed:missedDirectStopPairs},
   totals: { trains: trains.length, affected: affected.length, uncertain: uncertain.length, unaffected: unaffected.length,
     restrictedDuringClosure: affectedWithWindow.filter(row => row.incidentWindow === 'restricted').length,
     confirmedRotationAffected: confirmedAffected.length, noConfirmedRotationAffected: uncoveredAffected.length },
   trainDecisions: decisions.map(row => ({ no: row.no, status: row.status,
     incidentWindow: row.status === 'affected' ? classifyIncidentWindow(byNo.get(row.no), row, incident) : null })),
-  affected: affectedWithWindow, affectedConsists, turnbackCandidates, uncertain, rotation,
+  affected: affectedWithWindow, partialCandidates, farSideCandidates, rotationCompatiblePartialPairs,
+  affectedConsists, turnbackCandidates, uncertain, rotation,
   conservativeDraft: { valid: conservativeDraft.valid,
     defects: [...conservativeDraft.review, ...conservativeDraft.validation.defects],
     changedTrains: conservativeDraft.entries.filter(entry => entry.disposition === 'cancelled' || entry.disposition === 'held').map(entry => {

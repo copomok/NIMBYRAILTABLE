@@ -1,14 +1,14 @@
 import { execFileSync } from 'node:child_process';
 
-// A single 16h50m closure crosses the 04:00 service-day boundary. Run each
+// A single 16h40m closure crosses the 04:00 service-day boundary. Run each
 // timetable service day once; never reuse 12/5 train numbers for 12/6 trips.
 const segments=[
-  { serviceDay:'2026-12-05', from:'2026-12-05T18:10:00+09:00', to:'2026-12-06T04:00:00+09:00' },
+  { serviceDay:'2026-12-05', from:'2026-12-05T18:20:00+09:00', to:'2026-12-06T04:00:00+09:00' },
   { serviceDay:'2026-12-06', from:'2026-12-06T04:00:00+09:00', to:'2026-12-06T11:00:00+09:00' },
 ];
 const segmentReports=segments.map(({serviceDay,from,to})=>{
   const raw=execFileSync(process.execPath,[new URL('./incident_dry_run.mjs',import.meta.url).pathname,
-    '--line=경부선','--between=회덕,대전',`--start=${from}`,`--reopen=${to}`,
+    '--line=경부선','--between=회덕,대전','--confirm-display-edge=user',`--start=${from}`,`--reopen=${to}`,
     '--type=폭우로 인한 선로 시설 장애'],{encoding:'utf8'});
   const result=JSON.parse(raw);
   const restricted=result.affected.filter(row=>row.incidentWindow==='restricted');
@@ -19,7 +19,11 @@ const segmentReports=segments.map(({serviceDay,from,to})=>{
   const closureEntryCounts=Object.fromEntries([...new Set(result.affected.map(row=>row.closureEntry.state))].map(state=>
     [state,result.affected.filter(row=>row.closureEntry.state===state).length]));
   return {serviceDay,from,to,physicalVerified:result.publication.checks.physicalEdgesVerified,
+    directStopPairAudit:result.directStopPairAudit,
     totals:result.totals,closureEntryCounts,affectedTrainKeys:result.affected.map(row=>`${serviceDay}:${row.no}`),
+    partialCandidates:result.partialCandidates.map(row=>({...row,trainKey:`${serviceDay}:${row.no}`})),
+    farSideCandidates:result.farSideCandidates.map(row=>({...row,trainKey:`${serviceDay}:${row.no}`})),
+    rotationCompatiblePartialPairs:result.rotationCompatiblePartialPairs,
     restrictedTrainKeys:restricted.map(row=>`${serviceDay}:${row.no}`),
     approachingTrainKeys:restricted.filter(row=>row.closureEntry.state==='approaching_blocked_leg').map(row=>`${serviceDay}:${row.no}`),
     proposedCancelledTrainKeys:result.conservativeDraft.changedTrains.map(row=>`${serviceDay}:${row.no}`),
@@ -29,7 +33,7 @@ const segmentReports=segments.map(({serviceDay,from,to})=>{
 });
 const report={id:'shadow-2026-12-05-06-heavy-rain-hoedeok-daejeon',type:'폭우로 인한 선로 시설 장애',
   line:'경부선',between:['회덕','대전'],from:segments[0].from,to:segments.at(-1).to,
-  durationMinutes:1010,mode:'shadow',
+  durationMinutes:1000,mode:'shadow',
   counts:{timetableInstances:segmentReports.reduce((n,row)=>n+row.totals.trains,0),
     directlyAffected:segmentReports.reduce((n,row)=>n+row.totals.affected,0),
     restrictedDuringClosure:segmentReports.reduce((n,row)=>n+row.totals.restrictedDuringClosure,0)},
