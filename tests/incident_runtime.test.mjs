@@ -28,6 +28,7 @@ test('사고 전에는 정상·차단 중에는 운휴·재개 후에도 해당 
   assert.equal(active.api.phase(), 'restricted');
   assert.equal(active.api.isCancelled({ no: '1245' }, '2026-12-05'), true);
   assert.equal(active.api.disposition({ no: '1252' }, '2026-12-05'), 'indirect_cancelled');
+  assert.deepEqual(Array.from(active.api.effectiveSequence(['1241', '1244', '1245', '1248', '1249', '1252'])), ['1241', '1244']);
   assert.match(active.host.innerHTML, /운행 중단/);
   assert.equal(active.notices.length, 1);
   const restored = runtime('2026-12-05T18:30:00+09:00');
@@ -72,6 +73,8 @@ test('열차 위치·길찾기·단일/환승/여행 예매와 좌석 재고가 
   assert.match(app, /function _mrEdgeAllowed\(edge\)\{\s*if\(edge\.type==='rail'&&typeof window!=='undefined'&&window\.NIMBI_INCIDENT\?\.isCancelled\(edge\.train\)\)/);
   assert.match(inventory, /const available=[^\n]*NIMBI_INCIDENT\?\.isCancelled/);
   assert.match(delay, /function _simState\(t,travelDate\)\{\s*if\(window\.NIMBI_INCIDENT\?\.isCancelled/);
+  assert.match(delay, /effectiveSequence\(r\.seq\)/);
+  assert.match(app, /const incidentSequence=conf&&window\.NIMBI_INCIDENT\?\.effectiveSequence\(conf\.seq\)/);
   assert.match(operations, /\['incident','비상운행'\]/);
 });
 
@@ -81,4 +84,12 @@ test('앱 운휴 목록은 검증된 편성 초안과 일치한다', () => {
   const runtimeNumbers = Array.from(runtime('2026-12-05T11:00:00+09:00').api.affectedNumbers).sort();
   const checkedNumbers = report.conservativeDraft.changedTrains.map(entry => entry.no).sort();
   assert.deepEqual(runtimeNumbers, checkedNumbers);
+});
+
+test('공지 첨부 SVG와 실제 운휴 목록의 열차번호가 일치한다', () => {
+  const svg = fs.readFileSync(new URL('../assets/notices/20261205-boeun-incident-adjustments.svg', import.meta.url), 'utf8');
+  const active = runtime('2026-12-05T11:00:00+09:00');
+  assert.match(active.notices[0].body, /20261205-boeun-incident-adjustments\.svg/);
+  const listed = [...svg.matchAll(/<text x="84" y="\d+">(\d+)<\/text>/g)].map(match => match[1]).sort();
+  assert.deepEqual(listed, Array.from(active.api.affectedNumbers).sort());
 });

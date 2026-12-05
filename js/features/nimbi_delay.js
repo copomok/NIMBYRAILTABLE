@@ -525,19 +525,25 @@ const _SIM_CONG_REF=280, _SIM_REC_RATE=0.12, _SIM_REC_CAP=1.0, _SIM_REC_HARD=1.0
 const _SIM_DISPATCH_CAP=15;
 
 // ── 편성 회차 선행열차 맵(같은 날 연쇄 지연) ──
-let _simRotPredCache=null,_simRotSuccCache=null;
+let _simRotPredCache=null,_simRotSuccCache=null,_simRotIncidentKey='';
+function _simRotRefreshIncident(){
+  const key=window.NIMBI_INCIDENT?.phase()||'normal';
+  if(key!==_simRotIncidentKey){_simRotIncidentKey=key;_simRotPredCache=null;_simRotSuccCache=null;}
+}
 function _simRotPred(){
+  _simRotRefreshIncident();
   if(_simRotPredCache)return _simRotPredCache;
   const pred={};
   if(typeof CONFIRMED_ROTATION!=='undefined')Object.values(CONFIRMED_ROTATION).forEach(r=>{
-    const seq=r.seq||[]; for(let i=1;i<seq.length;i++)pred[seq[i]]=seq[i-1]; });
+    const seq=window.NIMBI_INCIDENT?.effectiveSequence(r.seq)||r.seq||[]; for(let i=1;i<seq.length;i++)pred[seq[i]]=seq[i-1]; });
   return _simRotPredCache=pred;
 }
 function _simRotSucc(){
+  _simRotRefreshIncident();
   if(_simRotSuccCache)return _simRotSuccCache;
   const succ={};
   if(typeof CONFIRMED_ROTATION!=='undefined')Object.values(CONFIRMED_ROTATION).forEach(r=>{
-    const seq=r.seq||[]; for(let i=0;i<seq.length-1;i++)succ[seq[i]]=seq[i+1]; });
+    const seq=window.NIMBI_INCIDENT?.effectiveSequence(r.seq)||r.seq||[]; for(let i=0;i<seq.length-1;i++)succ[seq[i]]=seq[i+1]; });
   return _simRotSuccCache=succ;
 }
 function _turnaroundBuffer(pt, t){

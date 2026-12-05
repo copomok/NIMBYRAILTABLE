@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nimbirail-2026120505';
+const CACHE_NAME = 'nimbirail-2026120506';
 const ASSETS = [
   '/NIMBYRAILTABLE/js/shared/nimbi_rail_domain.js',
   '/NIMBYRAILTABLE/',
@@ -16,6 +16,7 @@ const ASSETS = [
   '/NIMBYRAILTABLE/assets/notices/20261030-north-timetable-revision.svg',
   '/NIMBYRAILTABLE/assets/notices/20261029-overtake-audit.svg',
   '/NIMBYRAILTABLE/assets/notices/20261029-overtake-retimings-full.svg',
+  '/NIMBYRAILTABLE/assets/notices/20261205-boeun-incident-adjustments.svg',
   '/NIMBYRAILTABLE/data/nimbi_gonam_itx_revision.js',
   '/NIMBYRAILTABLE/data/nimbi_pass_stations_revision.js',
   '/NIMBYRAILTABLE/data/nimbi_20261027_revision.js',

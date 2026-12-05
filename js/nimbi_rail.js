@@ -2722,7 +2722,9 @@ function showTrainRotation(no){
   document.getElementById('rotation-wrap')?.remove();
   const conf=CONFIRMED_ROTATION[no];
   let chain, confirmed=false, setId=null;
-  if(conf){ chain=conf.seq.map(n=>getTrainByNo(n)).filter(Boolean); confirmed=chain.length===conf.seq.length; setId=conf.id; }
+  const incidentSequence=conf&&window.NIMBI_INCIDENT?.effectiveSequence(conf.seq);
+  const activeSeq=incidentSequence||conf?.seq;
+  if(conf){ chain=activeSeq.map(n=>getTrainByNo(n)).filter(Boolean); confirmed=chain.length===activeSeq.length; setId=conf.id; }
   if(!confirmed){ chain=_estimateRotation(no); }
   const fmt=m=>{ if(m==null)return '-'; m=((m%1440)+1440)%1440; return Math.floor(m/60)+':'+String(m%60).padStart(2,'0'); };
   const rows=chain.map((t,i)=>{
@@ -2741,7 +2743,7 @@ function showTrainRotation(no){
     <div class="rot-popup">
       <div class="rot-popup-head"><span>🔁 편성 운용 ${confirmed?'(확정)':'(추정)'}</span><button class="si-board-close" onclick="closeRotation()">✕</button></div>
       <div class="rot-note">${confirmed
-        ? `확정 운용표 · <b>${setId}</b> 편성 · 하루 ${chain.length}회 운용 · 착발역 복귀`
+        ? `확정 운용표 · <b>${setId}</b> 편성 · 하루 ${chain.length}회 운용 · 착발역 복귀${incidentSequence&&incidentSequence.length<conf.seq.length?` · 사고 운휴 ${conf.seq.length-incidentSequence.length}편`:''}`
         : '종착역 회차를 기준으로 같은 편성의 하루 운행을 추정한 것입니다. 실제 편성 운용과 다를 수 있습니다.'}</div>
       <div class="rot-list">${rows}</div>
     </div>`;
@@ -14244,7 +14246,7 @@ function renderOpsDiagram(host){
 }
 
 // ── 편성 운용 흐름도 ──
-let _rakeGroupsCache=null;
+let _rakeGroupsCache=null,_rakeGroupsIncidentKey='';
 // 편성 소속(기점)역 = 하행(홈→원단) 열차의 출발역(boundary[0]). 대전→남대구 열차는
 // 하행 origin=대전 → '대전 소속'이며 남대구에서 주박으로 표시된다.
 function _rakeHome(seq){
@@ -14253,10 +14255,13 @@ function _rakeHome(seq){
   return (f&&f.boundary&&f.boundary[0])||(f?_rotStart(f).stn:'기타');
 }
 function _rakeGroups(){
+  const incidentKey=window.NIMBI_INCIDENT?.phase()||'normal';
+  if(_rakeGroupsIncidentKey!==incidentKey){_rakeGroupsCache=null;_rakeGroupsIncidentKey=incidentKey;}
   if(_rakeGroupsCache)return _rakeGroupsCache;
-  const byId={}; Object.values(CONFIRMED_ROTATION).forEach(r=>{byId[r.id]=r.seq;});
+  const byId={}; Object.values(CONFIRMED_ROTATION).forEach(r=>{byId[r.id]=window.NIMBI_INCIDENT?.effectiveSequence(r.seq)||r.seq;});
   const groups={};
   Object.entries(byId).forEach(([id,seq])=>{
+    if(!seq.length)return;
     const home=_rakeHome(seq);
     (groups[home]=groups[home]||[]).push({id,seq,home});
   });

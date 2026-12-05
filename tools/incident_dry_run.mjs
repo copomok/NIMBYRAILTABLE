@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import vm from 'node:vm';
-import { buildCorridorIndex, blockedLineNames, classifyIncidentWindow, classifyTrain, edgeId, validateConsists, validateEmergencyPlan, validateIncident } from '../js/shared/nimbi_incident_engine.mjs';
+import { buildCorridorIndex, blockedLineNames, classifyIncidentWindow, classifyTrain, edgeId, findTurnbackCandidates, generateConservativePlan, validateConsists, validateIncident } from '../js/shared/nimbi_incident_engine.mjs';
 
 // Shadow-only scenario: never mutates the normal timetable, live booking data,
 // notices, or vehicle allocations. Use --line= --between=A,B --start= --reopen=
@@ -67,15 +67,8 @@ const uncoveredAffected = affected.filter(row => !rotations.rotation[row.no]);
 const affectedNumbers = new Set(affected.map(row => row.no));
 const affectedConsists = (rotations.rotationSets || []).filter(set => set.seq.some(no => affectedNumbers.has(String(no))))
   .map(set => ({ id: set.id, normalSequence: set.seq.map(String) }));
-// Conservative rotation-preserving draft: the last 1252 train is indirectly
-// cancelled because its consist remains at 문의 after 1244.
-const windowByNo = new Map(affectedWithWindow.map(row => [row.no, row.incidentWindow]));
-const draftEntries = trains.map(train => {
-  const no = String(train.no), window = windowByNo.get(no);
-  return { no, disposition: window === 'already_clear' ? 'completed'
-    : window === 'restricted' || no === '1252' ? 'cancelled' : 'normal' };
-});
-const conservativeDraft = custom ? null : validateEmergencyPlan({ trains, incident, byLine: corridors, rotationSets: rotations.rotationSets || [], entries: draftEntries });
+const conservativeDraft = generateConservativePlan({ trains, incident, byLine: corridors, rotationSets: rotations.rotationSets || [] });
+const turnbackCandidates = findTurnbackCandidates({ trains, incident, byLine: corridors });
 const report = {
   incident, source: { timetableLayers: dataFiles, map: 'MAP_LINES', rotations: 'CONFIRMED_ROTATION', relevantLines: [...relevantLines] },
   totals: { trains: trains.length, affected: affected.length, uncertain: uncertain.length, unaffected: unaffected.length,
@@ -83,10 +76,12 @@ const report = {
     confirmedRotationAffected: confirmedAffected.length, noConfirmedRotationAffected: uncoveredAffected.length },
   trainDecisions: decisions.map(row => ({ no: row.no, status: row.status,
     incidentWindow: row.status === 'affected' ? classifyIncidentWindow(byNo.get(row.no), row, incident) : null })),
-  affected: affectedWithWindow, affectedConsists, uncertain: uncertain.slice(0, 30), rotation,
-  conservativeDraft: conservativeDraft&&{ valid: conservativeDraft.valid, defects: conservativeDraft.defects,
-    changedTrains: draftEntries.filter(entry => entry.disposition === 'cancelled' || entry.disposition === 'held'),
-    note: 'Five directly affected trains plus 1252 (indirect vehicle-link impact) cancelled. Structural validation only; physical track and server publication remain unverified.' },
+  affected: affectedWithWindow, affectedConsists, turnbackCandidates, uncertain: uncertain.slice(0, 30), rotation,
+  conservativeDraft: { valid: conservativeDraft.valid,
+    defects: [...conservativeDraft.review, ...conservativeDraft.validation.defects].slice(0, 100),
+    changedTrains: conservativeDraft.entries.filter(entry => entry.disposition === 'cancelled' || entry.disposition === 'held'),
+    affectedConsists: conservativeDraft.affectedConsists,
+    note: 'Rotation-preserving cancellation plan generated from confirmed consists. Physical track and server publication remain unverified.' },
   publication: { allowed: false, reason: 'Physical track, turnback, complete vehicle rotations, and recovery are not yet validated.' },
 };
 console.log(JSON.stringify(report, null, 2));

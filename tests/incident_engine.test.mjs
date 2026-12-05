@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { buildCorridorIndex, blockedLineNames, classifyIncidentWindow, classifyTrain, edgeId, resolveLeg, validateConsists, validateEmergencyPlan, validateIncident } from '../js/shared/nimbi_incident_engine.mjs';
+import { buildCorridorIndex, blockedLineNames, classifyIncidentWindow, classifyTrain, edgeId, findTurnbackCandidates, generateConservativePlan, resolveLeg, validateConsists, validateEmergencyPlan, validateIncident } from '../js/shared/nimbi_incident_engine.mjs';
 
 const map = buildCorridorIndex({ branch: { name: '시험선', routes: [{ stations: [{ n: '가' }, { n: '나' }, { n: '다' }] }] } });
 const train = (no, stops) => ({ no, line: '시험선', grade: '무궁화', stops });
@@ -14,6 +14,25 @@ test('노선 경로의 중간 역간 폐쇄를 직접 경유로 판정한다', (
   assert.equal(classifyTrain(train('1', [stop('가', null, '5:00'), stop('다', '6:00', null)]), blocked, map).status, 'affected');
   assert.equal(classifyTrain(train('2', [stop('가', null, '5:00'), stop('나', '5:30', null)]), blocked, map).status, 'unaffected');
   assert.equal(classifyTrain({ ...train('3', [stop('가', null, '5:00'), stop('미상', '6:00', null)]), line: '시험선' }, blocked, map).status, 'review_required');
+});
+
+test('분기 경로가 모호하면 한 갈래가 차단되어도 열차를 임의로 운휴시키지 않는다', () => {
+  const branches = buildCorridorIndex({ branch: { name: '시험선', routes: [
+    { stations: ['가', '나', '다'] }, { stations: ['가', '라', '다'] },
+  ] } });
+  const decision = classifyTrain(train('1', [stop('가', null, '9:00'), stop('다', '10:00', null)]), new Set([edgeId('나', '다')]), branches);
+  assert.equal(decision.status, 'review_required');
+  assert.equal(decision.firstBlockedLeg, -1);
+});
+
+test('회차 후보는 노선 순서를 따르며 물리 회차 확정으로 오인하지 않는다', () => {
+  const trains = [train('1', [stop('가', null, '8:00'), stop('다', '9:00', null)])];
+  const incident = { line: '시험선', blockedEdges: [edgeId('나', '다')] };
+  const candidates = findTurnbackCandidates({ trains, incident, byLine: map, designated: ['나'] });
+  assert.deepEqual(candidates.before.map(item => item.stationId), ['나', '가']);
+  assert.deepEqual(candidates.after.map(item => item.stationId), ['다']);
+  assert.equal(candidates.before[0].evidence, 'designated_only');
+  assert.ok(candidates.before.every(item => item.physicalTurnConfirmed === false));
 });
 
 test('편성 검증은 원 기점·짝수 횟수·역 연속성·5분 회차를 강제한다', () => {
@@ -42,6 +61,30 @@ test('사고 전 통과·차단 중 통과·복구 후 통과를 구분한다', 
   assert.equal(classifyIncidentWindow(trip('18:00', '18:20'), decision, incident), 'after_reopen');
 });
 
+test('04:00 운행일과 자정 이후 통과를 실제 날짜로 판정한다', () => {
+  const incident = { occurredAt: '2026-12-05T23:00:00+09:00', reopenAt: '2026-12-06T05:00:00+09:00' };
+  const decision = { status: 'affected', firstBlockedLeg: 0, blockedLegs: [0] };
+  const trip = (from, to) => train('1', [stop('가', null, from), stop('나', to, null)]);
+  assert.equal(classifyIncidentWindow(trip('23:40', '0:20'), decision, incident), 'restricted');
+  assert.equal(classifyIncidentWindow(trip('0:30', '1:00'), decision, incident), 'restricted');
+  assert.equal(classifyIncidentWindow(trip('29:00', '29:20'), decision, incident), 'after_reopen');
+  assert.equal(classifyIncidentWindow(trip('22:00', '22:30'), decision, incident), 'already_clear');
+});
+
+test('확정 편성 내 조정 열차는 차량 위치를 유지하는 최소 운휴 조합을 찾는다', () => {
+  const trains = [
+    train('1', [stop('가', null, '8:00'), stop('다', '9:00', null)]),
+    train('2', [stop('다', null, '9:10'), stop('가', '10:00', null)]),
+    train('3', [stop('가', null, '11:00'), stop('나', '11:20', '11:21'), stop('다', '11:40', null)]),
+    train('4', [stop('다', null, '17:00'), stop('가', '18:00', null)]),
+  ];
+  const incident = { id: 'test', type: '선로 장애', occurredAt: '2026-12-05T10:30:00+09:00', reopenAt: '2026-12-05T16:30:00+09:00', blockedEdges: [edgeId('나', '다')] };
+  const result = generateConservativePlan({ trains, incident, byLine: map, rotationSets: [{ id: '편성', seq: ['1', '2', '3', '4'] }] });
+  assert.equal(result.valid, true);
+  assert.deepEqual(result.entries.map(entry => entry.disposition), ['completed', 'completed', 'cancelled', 'cancelled']);
+  assert.deepEqual(result.entries.filter(entry => entry.reason).map(entry => entry.reason), ['blocked_track', 'vehicle_link']);
+});
+
 test('운행 계획은 누락·사고 구간 침범·편성 결함이 있으면 확정할 수 없다', () => {
   const incident = { id: 'x', type: '장애', occurredAt: '2026-12-05T10:00:00+09:00', reopenAt: '2026-12-05T18:00:00+09:00', blockedEdges: [edgeId('나', '다')] };
   const trains = [train('1', [stop('가', null, '11:00'), stop('나', '11:10', '11:11'), stop('다', '11:20', null)]), train('2', [stop('다', null, '11:30'), stop('가', '12:00', null)])];
@@ -55,6 +98,16 @@ test('운행 계획은 누락·사고 구간 침범·편성 결함이 있으면 
   ] });
   assert.equal(adjusted.valid, false);
   assert.ok(adjusted.defects.some(x => x.code === 'odd_passenger_trips'));
+});
+
+test('가짜 단축 경로와 사고 전 완료 운행의 소급 취소는 거부한다', () => {
+  const incident = { id: 'x', type: '장애', line: '시험선', occurredAt: '2026-12-05T10:00:00+09:00', reopenAt: '2026-12-05T18:00:00+09:00', blockedEdges: [edgeId('나', '다')] };
+  const trains = [train('1', [stop('가', null, '8:00'), stop('나', '8:30', '8:31'), stop('다', '9:00', null)])];
+  const result = validateEmergencyPlan({ trains, incident, byLine: map, rotationSets: [], entries: [
+    { no: '1', disposition: 'shortened', stops: [stop('가', null, '8:00'), stop('다', '9:00', null)] },
+  ] });
+  assert.ok(result.defects.some(item => item.code === 'past_trip_changed'));
+  assert.ok(result.defects.some(item => item.code === 'invented_or_reordered_route'));
 });
 
 test('실제 시간표 2026-12-05 회인~수한 사고의 전 열차 분류는 누락이 없다', () => {
@@ -77,6 +130,7 @@ test('병천역 사고 Dry Run은 근거 없는 열차를 검토 대상으로 �
   assert.ok(report.totals.affected > 0);
   assert.ok(report.totals.uncertain > 0);
   assert.ok(report.totals.noConfirmedRotationAffected > 0);
-  assert.equal(report.conservativeDraft, null);
+  assert.equal(report.conservativeDraft.valid, false);
+  assert.ok(report.conservativeDraft.defects.length);
   assert.equal(report.publication.allowed, false);
 });

@@ -38,6 +38,7 @@
   }
   global.NIMBI_INCIDENT={incident,serviceDay,phase,disposition,
     isCancelled:(train,date,now)=>!!disposition(train,date,now),
+    effectiveSequence:(numbers,date=serviceDay(),now=new Date())=>numbers.map(String).filter(no=>!disposition(no,date,now)),
     affectedNumbers:[...cancelled],renderHomeBanner};
   renderHomeBanner();
   const adjustedRows=[...cancelled].map(no=>{
@@ -54,6 +55,7 @@
 1241~1244호는 사고 전에 운행을 마쳤으며, 1250·1251호는 구간 재개 뒤 정상 운행합니다. 사고 구간과 관련 없는 열차는 정상 운행합니다.<br><br>
 조정 열차 총 6편(직접 5편·차량 운용 간접 1편). 마지막 갱신: 2026-12-05 10:30.<br><br>
 <table><thead><tr><th>번호</th><th>등급</th><th>기존 출발</th><th>기존 도착</th><th>변경</th><th>사유</th></tr></thead><tbody>${adjustedRows}</tbody></table><br>
+<a href="assets/notices/20261205-boeun-incident-adjustments.svg" target="_blank" rel="noopener noreferrer">전체 운행 조정 열차 목록 보기</a><br>
 <a href="reports/2026-12-05-major-incident-shadow.md" target="_blank" rel="noopener noreferrer">전체 열차·편성 검증 내역 보기</a>`
   };
   function ensureNotice(){
