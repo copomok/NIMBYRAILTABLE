@@ -159,7 +159,7 @@
     body:`실제 사고가 아닌 님비레일 폭우 시뮬레이션입니다.<br><br>12월 5일 18:20부터 12월 6일 11:00까지 회덕–대전 구간의 양방향 운행을 중단합니다. 원본 시간표는 유지하고 검증된 날짜별 비상운행 계획을 적용합니다.<br><br>
 <div class="n-warn">운행 중단: 회덕–대전 · 재개: 12월 6일 11:00</div><br>
 차단 구간에 접근 중이던 열차는 구간 진입 전 마지막 정차역에서 운행을 마치며, 차량 연결과 회차가 확인된 일부 열차는 단축 운행합니다. 그 밖의 영향 열차는 운휴 또는 현장 대기합니다. 재개 후 차량 연결이 확인되지 않은 운행도 해당 영업일에는 운휴합니다.<br><br>
-<strong>전체 운행 조정 열차 182편</strong> · 단축 운행 26편 · 운휴·현장 대기 156편<br>
+<strong>전체 운행 조정 열차 182편</strong> · 단축 운행 36편 · 운휴·현장 대기 146편<br>
 <a href="assets/notices/20261205-06-rain-adjustments-20261205-1.svg" target="_blank" rel="noopener noreferrer">12월 5일 조정 목록 1/2쪽</a> · <a href="assets/notices/20261205-06-rain-adjustments-20261205-2.svg" target="_blank" rel="noopener noreferrer">2/2쪽</a><br>
 <a href="assets/notices/20261205-06-rain-adjustments-20261206-1.svg" target="_blank" rel="noopener noreferrer">12월 6일 조정 목록 1/5쪽</a> · <a href="assets/notices/20261205-06-rain-adjustments-20261206-2.svg" target="_blank" rel="noopener noreferrer">2/5쪽</a> · <a href="assets/notices/20261205-06-rain-adjustments-20261206-3.svg" target="_blank" rel="noopener noreferrer">3/5쪽</a> · <a href="assets/notices/20261205-06-rain-adjustments-20261206-4.svg" target="_blank" rel="noopener noreferrer">4/5쪽</a> · <a href="assets/notices/20261205-06-rain-adjustments-20261206-5.svg" target="_blank" rel="noopener noreferrer">5/5쪽</a><br>
 <a href="assets/notices/20261205-06-rain-adjustments.csv" download>전체 운행 조정 열차 목록 CSV 다운로드</a><br><br>

@@ -137,13 +137,19 @@ test('폭우 Shadow 전수 검토표는 날짜별 상태와 부분 운행 후보
   const plan=context.NIMBI_INCIDENT.rainPlan;
   assert.equal(plan.from,'2026-12-05T18:20:00+09:00');
   assert.equal(plan.status,'operational');
-  assert.equal(Object.keys(plan.dates['2026-12-05'].partial).length,20);
-  assert.equal(Object.keys(plan.dates['2026-12-06'].partial).length,6);
+  assert.equal(Object.keys(plan.dates['2026-12-05'].partial).length,24);
+  assert.equal(Object.keys(plan.dates['2026-12-06'].partial).length,12);
   assert.equal(plan.dates['2026-12-05'].approvedPairs.length,6);
   assert.equal(plan.dates['2026-12-06'].approvedPairs.length,3);
-  assert.equal(Object.values(plan.dates).reduce((sum,row)=>sum+Object.keys(row.partial).length,0),26);
+  assert.equal(Object.values(plan.dates).reduce((sum,row)=>sum+Object.keys(row.partial).length,0),36);
   assert.equal(Object.values(plan.dates).reduce((sum,row)=>sum+
-    Object.values(row.treatments).filter(status=>!status.startsWith('shortened_')).length,0),156);
+    Object.values(row.treatments).filter(status=>!status.startsWith('shortened_')).length,0),146);
+  assert.equal(plan.dates['2026-12-05'].inferredTurnbacks.length,4);
+  assert.equal(plan.dates['2026-12-06'].inferredTurnbacks.length,3);
+  assert.ok(plan.dates['2026-12-05'].inferredTurnbacks.some(row=>
+    row.first==='1016'&&row.second==='1017'&&row.origin==='부산'));
+  assert.ok(plan.dates['2026-12-06'].inferredTurnbacks.some(row=>
+    row.first==='1002'&&row.second==='1005'&&row.vehicle==='in_progress:1016'));
   assert.equal(plan.dates['2026-12-06'].counts.cancelled_vehicle_link,85);
   assert.equal(plan.dates['2026-12-05'].dayEndDefects.length,10);
   assert.equal(plan.dates['2026-12-06'].optimizedConsists.find(row=>row.id==='행신 3')?.operated,6);
@@ -288,4 +294,26 @@ test('경부선 폭우 공지는 조정 열차 전편을 이미지와 CSV로 첨
       .map(match=>`${day.slice(0,4)}-${day.slice(4,6)}-${day.slice(6)}:${match[1]}`));
   }
   assert.deepEqual(imageRows.sort(),expected);
+});
+
+test('장거리 남측 단축 왕복은 실제 차량 한 편성씩 이어서 다음 날 재사용한다',()=>{
+  const plan=runtime('2026-12-05T18:20:00+09:00').api.rainPlan;
+  const firstDay=plan.dates['2026-12-05'],nextDay=plan.dates['2026-12-06'];
+  const vehicles=new Set(firstDay.inferredTurnbacks.map(row=>row.vehicle));
+  assert.equal(vehicles.size,4);
+  for(const [day,rows] of [['2026-12-05',firstDay.inferredTurnbacks],
+    ['2026-12-06',nextDay.inferredTurnbacks]]){
+    const used=new Set();
+    for(const row of rows){
+      assert.ok(vehicles.has(row.vehicle),`${day}: 새 차량을 생성하지 않아야 함`);
+      assert.ok(!used.has(row.vehicle),`${day}: 같은 차량 동시 중복 운행`);
+      used.add(row.vehicle);
+      assert.equal(plan.dates[day].partial[row.first].to,'대전');
+      assert.equal(plan.dates[day].partial[row.second].from,'대전');
+      assert.equal(plan.dates[day].partial[row.first].from,row.origin);
+      assert.equal(plan.dates[day].partial[row.second].to,row.origin);
+      const [ah,am]=row.arrival.split(':').map(Number),[dh,dm]=row.departure.split(':').map(Number);
+      assert.ok((dh*60+dm+(dh<4?1440:0))-(ah*60+am+(ah<4?1440:0))>=5);
+    }
+  }
 });

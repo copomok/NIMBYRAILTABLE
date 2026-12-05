@@ -23,6 +23,7 @@ vm.runInContext('globalThis.byNo=new Map(ALL_TRAINS.map(train=>[String(train.no)
 const serviceMinute=value=>{const match=String(value||'').match(/^(\d{1,2}):(\d{2})$/);
   if(!match||Number(match[2])>59)return NaN;
   const n=Number(match[1])*60+Number(match[2]);return n<240?n+1440:n};
+const inferredStock=[];
 function terminalPlatform(no,station,role){
   const train=trainContext.byNo.get(no),stop=train?.stops?.find(row=>row.s===station);
   const actual=Number(platforms.byNo[no]?.[station]||stop?.p);
@@ -197,6 +198,77 @@ for(const segment of report.segments){
     optimizedConsists.push({id:set.id,origin:plan.origin,finalStation:plan.finalStation,
       operated:plan.operated,actions:plan.actions});
   }
+  // Shadow-only compatible-stock reassignment: an already running train on
+  // the south side supplies one real vehicle. Pair its shortened arrival at
+  // Daejeon with one later shortened departure returning to its origin.
+  // Carry that same vehicle to the next service day; never seed extra stock.
+  const confirmed=new Set(segment.affectedConsists.flatMap(set=>set.normalSequence));
+  const inferredTurnbacks=[];
+  const suffixes=segment.farSideCandidates.filter(row=>row.safePath&&row.from==='대전'&&
+    !confirmed.has(row.no)&&raw.get(row.no)==='cancelled_candidate'&&
+    terminalPlatform(row.no,'대전','departure'));
+  const usedSuffix=new Set(),usedPrefix=new Set();
+  function applyInferred(first,second,vehicle){
+    const no1=first.no,no2=second.no;
+    if(no1===no2||usedPrefix.has(no1)||usedSuffix.has(no2)||
+      serviceMinute(second.departure)-serviceMinute(first.arrival)<5)return false;
+    const oldFirst=[treatments[no1],activePartial[no1]],oldSecond=[treatments[no2],activePartial[no2]];
+    treatments[no1]='shortened_prefix';activePartial[no1]={from:first.from,to:first.to,
+      stops:first.retainedStops,kind:'prefix'};
+    treatments[no2]='shortened_suffix';activePartial[no2]={from:second.from,to:second.to,
+      stops:second.retainedStops,kind:'suffix'};
+    if(berthConflicts().some(key=>!baselineBerthConflicts.has(key))){
+      if(oldFirst[0])treatments[no1]=oldFirst[0];else delete treatments[no1];
+      if(oldFirst[1])activePartial[no1]=oldFirst[1];else delete activePartial[no1];
+      if(oldSecond[0])treatments[no2]=oldSecond[0];else delete treatments[no2];
+      if(oldSecond[1])activePartial[no2]=oldSecond[1];else delete activePartial[no2];
+      return false;
+    }
+    usedPrefix.add(no1);usedSuffix.add(no2);
+    inferredTurnbacks.push({vehicle,first:no1,second:no2,origin:first.from,
+      turnback:'대전',arrival:first.arrival,departure:second.departure});
+    return true;
+  }
+  if(segment.serviceDay==='2026-12-05'){
+    const known=new Set(segment.approachingTrainKeys.map(key=>key.split(':')[1]));
+    const firsts=segment.partialCandidates.filter(row=>row.safePath&&row.to==='대전'&&
+      known.has(row.no)&&activePartial[row.no]?.kind==='prefix'&&
+      !confirmed.has(row.no)&&terminalPlatform(row.no,'대전','arrival'))
+      .sort((a,b)=>serviceMinute(a.arrival)-serviceMinute(b.arrival));
+    for(const first of firsts){
+      const grade=trainContext.byNo.get(first.no).grade;
+      const candidates=suffixes.filter(second=>!usedSuffix.has(second.no)&&second.to===first.from&&
+        trainContext.byNo.get(second.no).grade===grade&&
+        serviceMinute(second.departure)-serviceMinute(first.arrival)>=5&&
+        serviceMinute(trainContext.byNo.get(second.no).stops.at(-1).arr)<24*60+4*60)
+        .sort((a,b)=>serviceMinute(a.departure)-serviceMinute(b.departure));
+      for(const second of candidates)if(applyInferred(first,second,`in_progress:${first.no}`)){
+        inferredStock.push({vehicle:`in_progress:${first.no}`,grade,station:first.from});break;
+      }
+    }
+  }else{
+    // Interval scheduling over only the vehicles proven to have returned on
+    // 12/5. A vehicle can perform another short round trip after five minutes.
+    const candidates=[];
+    for(const first of segment.partialCandidates.filter(row=>row.safePath&&row.to==='대전'&&
+      !confirmed.has(row.no)&&terminalPlatform(row.no,'대전','arrival'))){
+      const grade=trainContext.byNo.get(first.no).grade;
+      for(const second of suffixes)if(second.to===first.from&&
+        trainContext.byNo.get(second.no).grade===grade&&
+        serviceMinute(second.departure)-serviceMinute(first.arrival)>=5){
+        const final=trainContext.byNo.get(second.no).stops.at(-1);
+        candidates.push({first,second,grade,finish:serviceMinute(final.arr||final.dep)});
+      }
+    }
+    candidates.sort((a,b)=>a.finish-b.finish||serviceMinute(a.first.arrival)-serviceMinute(b.first.arrival));
+    for(const item of candidates){
+      const stock=inferredStock.find(vehicle=>vehicle.grade===item.grade&&vehicle.station===item.first.from&&
+        (vehicle.availableMinute===undefined||
+          serviceMinute(trainContext.byNo.get(item.first.no).stops[0].dep)-vehicle.availableMinute>=5));
+      if(!stock||usedPrefix.has(item.first.no)||usedSuffix.has(item.second.no))continue;
+      if(applyInferred(item.first,item.second,stock.vehicle))stock.availableMinute=item.finish;
+    }
+  }
   const finalBerthConflict=berthConflicts().find(key=>!baselineBerthConflicts.has(key));
   if(finalBerthConflict)throw new Error(`Overlapping turnback berth ${segment.serviceDay}:${finalBerthConflict}`);
   for(const row of segment.treatments){
@@ -210,6 +282,7 @@ for(const segment of report.segments){
   dates[segment.serviceDay]={treatments,partial:activePartial,counts,auditCounts:segment.treatmentCounts,
     approvedPairs:selectedPairs.filter(pair=>activePartial[pair.first.no]&&activePartial[pair.second.no])
       .map(pair=>[pair.first.no,pair.second.no]),optimizedConsists,
+    inferredTurnbacks,
     preexistingBerthConflicts:[...baselineBerthConflicts]};
   if(segment.serviceDay==='2026-12-05')dates[segment.serviceDay].dayEndDefects=
     segment.affectedConsists.flatMap(set=>{
