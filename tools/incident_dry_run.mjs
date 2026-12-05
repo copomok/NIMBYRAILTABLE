@@ -6,7 +6,7 @@ import { buildCorridorIndex, blockedLineNames, classifyIncidentWindow, classifyT
 // notices, or vehicle allocations. Use --line= --between=A,B --start= --reopen=
 // to investigate another location without publishing an unvalidated plan.
 const argument=name=>process.argv.find(value=>value.startsWith(`--${name}=`))?.slice(name.length+3);
-const custom=!!(argument('line')||argument('between')||argument('start')||argument('reopen'));
+const custom=!!(argument('line')||argument('between')||argument('start')||argument('reopen')||argument('type'));
 const dataFiles = [
   'nimbi_rail_data.js', 'nimbi_north_ingame_routes.js', 'nimbi_station_data.js',
   'nimbi_north_station_revision.js', 'nimbi_north_rail_revision.js',
@@ -46,7 +46,7 @@ const between=argument('between')?.split(',')||['회인','수한'];
 if(between.length!==2||between.some(value=>!value))throw new Error('Use --between=역A,역B');
 const incident = {
   id: custom ? 'shadow-custom' : 'shadow-2026-12-05-boeun-line',
-  type: '선로 시설 장애',
+  type: argument('type')||'선로 시설 장애',
   occurredAt: argument('start')||'2026-12-05T10:30:00+09:00',
   reopenAt: argument('reopen')||'2026-12-05T18:30:00+09:00',
   line: argument('line')||'보은선', between,

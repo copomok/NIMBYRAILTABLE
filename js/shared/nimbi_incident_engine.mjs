@@ -126,7 +126,12 @@ export function resolveLeg(a, b, lineNames, byLine) {
 }
 
 export function classifyTrain(train, blockedEdges, byLine, relevantLines = blockedLineNames(blockedEdges, byLine)) {
-  const lineNames = String(train.line || '').split(/[·,]/).map(s => s.trim()).filter(Boolean);
+  // A train's public line label can omit the shared infrastructure it uses.
+  // 서울–보은 trains, for example, are labelled 경부선 but traverse 보은선
+  // 회인–수한. Include every mapped line containing a blocked edge when
+  // resolving each consecutive timetable leg.
+  const declaredLines = String(train.line || '').split(/[·,]/).map(s => s.trim()).filter(Boolean);
+  const lineNames = [...new Set([...declaredLines, ...relevantLines])];
   const legs = [];
   let firstBlocked = -1, uncertain = false;
   const blockedLegs = [];
@@ -142,7 +147,7 @@ export function classifyTrain(train, blockedEdges, byLine, relevantLines = block
   }
   // Unresolved timetable legs on a wholly different mapped line cannot reach
   // this closure. Shared-track labels are included in relevantLines above.
-  if (!lineNames.some(name => relevantLines.has(name))) uncertain = false;
+  if (!declaredLines.some(name => relevantLines.has(name)) && firstBlocked < 0) uncertain = false;
   return {
     no: String(train.no), grade: train.grade, from: train.stops?.[0]?.s,
     to: train.stops?.at(-1)?.s, firstBlockedLeg: firstBlocked, blockedLegs,
@@ -239,10 +244,13 @@ export function validateEmergencyPlan({ trains, incident, byLine, rotationSets, 
     const departure = stopInstant(train.stops?.[0]?.dep, incident);
     const arrival = stopInstant(train.stops?.at(-1)?.arr || train.stops?.at(-1)?.dep, incident);
     const closure = Date.parse(incident.occurredAt);
-    if (window === 'review_required' || (original.unresolvedLegs.length && original.status === 'affected')) defects.push({ no, code: 'unresolved_original_route' });
+    // A known blocked edge is sufficient to prohibit an original trip even
+    // when a different, non-blocked leg lacks map detail. Unknown timing on
+    // the blocked edge still fails closed.
+    if (window === 'review_required') defects.push({ no, code: 'unresolved_original_route' });
     if (window === 'already_clear' && entry.disposition !== 'completed') defects.push({ no, code: 'completed_history_changed' });
     if (arrival !== null && arrival <= closure && !['completed', 'normal'].includes(entry.disposition)) defects.push({ no, code: 'past_trip_changed' });
-    if (window === 'restricted' && entry.disposition === 'normal') defects.push({ no, code: 'blocked_normal_service' });
+    if (window === 'restricted' && ['normal','completed'].includes(entry.disposition)) defects.push({ no, code: 'blocked_normal_service' });
     if (entry.disposition === 'cancelled' && departure !== null && departure < closure && window === 'restricted')
       defects.push({ no, code: 'already_running_cannot_cancel' });
     // A held train occupies its consist at an unknown mid-route position. It
@@ -285,7 +293,7 @@ export function generateConservativePlan({ trains, incident, byLine, rotationSet
     const no = String(train.no), decision = classifyTrain(train, blocked, byLine, relevant);
     const window = classifyIncidentWindow(train, decision, incident);
     if (decision.status === 'unaffected') unaffected.add(no);
-    if (window === 'review_required' || (decision.unresolvedLegs.length && decision.status === 'affected')) review.push({ no, code: 'unresolved_original_route' });
+    if (window === 'review_required') review.push({ no, code: 'unresolved_original_route' });
     if (window === 'already_clear') completed.add(no);
     if (window === 'restricted') {
       const departure = stopInstant(train.stops?.[0]?.dep, incident);

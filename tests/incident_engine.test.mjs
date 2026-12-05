@@ -141,8 +141,10 @@ test('실제 시간표 2026-12-05 회인~수한 사고의 전 열차 분류는 �
   assert.equal(report.trainDecisions.length, report.totals.trains);
   assert.equal(report.uncertain.length, report.totals.uncertain);
   assert.equal(new Set(report.trainDecisions.map(row => row.no)).size, report.totals.trains);
-  assert.equal(report.totals.affected, 12);
-  assert.equal(report.totals.restrictedDuringClosure, 5);
+  assert.equal(report.totals.affected, 20);
+  assert.equal(report.totals.restrictedDuringClosure, 8);
+  for(const no of ['1893','1895','1896'])assert.equal(report.affected.find(row=>row.no===no)?.incidentWindow,'restricted');
+  assert.ok(report.conservativeDraft.changedTrains.some(row=>row.no==='1898'&&row.reason==='vehicle_link'));
   assert.ok(report.affected.every(row => row.status === 'affected'));
   assert.equal(report.rotation.valid, true);
   assert.equal(report.conservativeDraft.valid, true);
@@ -152,6 +154,32 @@ test('실제 시간표 2026-12-05 회인~수한 사고의 전 열차 분류는 �
   assert.deepEqual(report.physicalEvidence[0].matches[0].sourceTrackIds, [10157, 10159, 10160]);
   assert.equal(report.publication.allowed, true);
   assert.ok(Object.values(report.publication.checks).every(Boolean));
+});
+
+test('보은선 선로를 공유하는 서울–보은 열차도 노선 표기와 관계없이 운휴한다', () => {
+  const report=JSON.parse(execFileSync(process.execPath,[new URL('../tools/incident_dry_run.mjs',import.meta.url).pathname],{encoding:'utf8'}));
+  const directlyRestricted=new Set(report.affected.filter(row=>row.incidentWindow==='restricted').map(row=>row.no));
+  const cancelled=new Set(report.conservativeDraft.changedTrains.map(row=>row.no));
+  for(const no of ['1893','1895','1896']){
+    assert.ok(directlyRestricted.has(no));
+    assert.ok(cancelled.has(no));
+  }
+  for(const no of directlyRestricted)assert.ok(cancelled.has(no),`차단 중 운행 ${no} 누락`);
+});
+
+test('12월 5~6일 폭우 Shadow는 두 영업일을 구분하고 미확인 차량을 게시하지 않는다', () => {
+  const report=JSON.parse(execFileSync(process.execPath,[new URL('../tools/incident_rain_shadow.mjs',import.meta.url).pathname],{encoding:'utf8'}));
+  assert.equal(report.durationHours,16);
+  assert.equal(report.counts.timetableInstances,3814);
+  assert.equal(report.counts.directlyAffected,76);
+  assert.equal(report.counts.restrictedDuringClosure,22);
+  assert.ok(report.segments.every(row=>row.physicalVerified));
+  assert.equal(report.segments[0].publishable,false);
+  assert.equal(report.segments[1].publishable,true);
+  assert.equal(report.publishable,false);
+  assert.ok(report.segments[0].unresolvedRestrictedTrainKeys.length>0);
+  const keys=report.segments.flatMap(row=>row.affectedTrainKeys);
+  assert.equal(new Set(keys).size,keys.length);
 });
 
 test('병천역 사고 Dry Run은 근거 없는 열차를 검토 대상으로 남기고 확정하지 않는다', () => {

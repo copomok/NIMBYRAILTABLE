@@ -102,13 +102,13 @@ test('공지 첨부 SVG와 실제 운휴 목록의 열차번호가 일치한다'
   const svg = fs.readFileSync(new URL('../assets/notices/20261205-boeun-incident-adjustments.svg', import.meta.url), 'utf8');
   const active = runtime('2026-12-05T11:00:00+09:00');
   assert.match(active.notices[0].body, /20261205-boeun-incident-adjustments\.svg/);
-  const listed = [...svg.matchAll(/<text x="84" y="\d+">(\d+)<\/text>/g)].map(match => match[1]).sort();
+  const listed = [...svg.matchAll(/<text x="84" y="\d+" class="mono">(\d+)<\/text>/g)].map(match => match[1]).sort();
   assert.deepEqual(listed, Array.from(active.api.affectedNumbers).sort());
 });
 
 test('상세 CSV 첨부는 검증된 전체 계획과 일치한다', () => {
   const check=execFileSync(process.execPath,[new URL('../tools/build_incident_attachment.mjs',import.meta.url).pathname,'--check'],{encoding:'utf8'});
-  assert.match(check,/Verified 6 adjusted trains/);
+  assert.match(check,/Verified 10 adjusted trains/);
   const active=runtime('2026-12-05T11:00:00+09:00');
   assert.match(active.notices[0].body,/20261205-boeun-incident-adjustments\.csv/);
 });

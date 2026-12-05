@@ -6,9 +6,9 @@
     id:'2026-12-05-boeun-heoin-suhan', date:'2026-12-05',
     occurredAt:'2026-12-05T10:30:00+09:00', reopenedAt:'2026-12-05T18:30:00+09:00',
     line:'보은선', between:['회인','수한'], type:'선로 시설 장애',
-    directlyCancelled:Object.freeze(['1245','1246','1247','1248','1249']),
-    indirectlyCancelled:Object.freeze(['1252']),
-    unaffectedAfterRecovery:Object.freeze(['1250','1251']),
+    directlyCancelled:Object.freeze(['1245','1246','1247','1248','1249','1893','1895','1896']),
+    indirectlyCancelled:Object.freeze(['1252','1898']),
+    unaffectedAfterRecovery:Object.freeze(['1250','1251','1897']),
   });
   const cancelled=new Set([...incident.directlyCancelled,...incident.indirectlyCancelled]);
   function serviceDay(now=new Date()){
@@ -24,7 +24,7 @@
   function disposition(train,date=serviceDay(),now=new Date()){
     if(!train||date!==incident.date||now.getTime()<Date.parse(incident.occurredAt))return null;
     const no=String(train.no||train);
-    if(cancelled.has(no))return no==='1252'?'indirect_cancelled':'cancelled';
+    if(cancelled.has(no))return incident.indirectlyCancelled.includes(no)?'indirect_cancelled':'cancelled';
     return null;
   }
   function renderHomeBanner(){
@@ -34,7 +34,7 @@
     if(current==='normal'||current==='closed'){host.innerHTML='';return;}
     host.innerHTML=`<section class="incident-banner" role="status">
       <div><small>사고 시뮬레이션 · 보은선</small><strong>${current==='restricted'?'회인–수한 구간 운행 중단':'회인–수한 구간 운행 재개'}</strong>
-      <p>${current==='restricted'?'운휴 6편 · 18:30 재개 예정':'18:30부터 구간 운행 재개 · 당일 운휴 6편 유지'}</p></div>
+      <p>${current==='restricted'?`운휴 ${cancelled.size}편 · 18:30 재개 예정`:`18:30부터 구간 운행 재개 · 당일 운휴 ${cancelled.size}편 유지`}</p></div>
       <button type="button" onclick="switchTab('notice')">운행 조정 보기</button></section>`;
   }
   global.NIMBI_INCIDENT={incident,serviceDay,phase,disposition,
@@ -46,15 +46,15 @@
     const train=typeof ALL_TRAINS!=='undefined'?ALL_TRAINS.find(item=>String(item.no)===no):null;
     if(!train)return `<tr><td>${no}</td><td colspan="5">원본 시간표 확인 필요</td></tr>`;
     const first=train.stops[0],last=train.stops[train.stops.length-1];
-    return `<tr><td>${no}</td><td>${train.grade}</td><td>${first.s} ${first.dep||first.arr||'-'}</td><td>${last.s} ${last.arr||last.dep||'-'}</td><td>전 구간 운휴</td><td>${no==='1252'?'차량 운용 연결':'사고 구간 차단'}</td></tr>`;
+    return `<tr><td>${no}</td><td>${train.grade}</td><td>${first.s} ${first.dep||first.arr||'-'}</td><td>${last.s} ${last.arr||last.dep||'-'}</td><td>전 구간 운휴</td><td>${incident.indirectlyCancelled.includes(no)?'차량 운용 연결':'사고 구간 차단'}</td></tr>`;
   }).join('');
   const notice={
     date:incident.date,cat:'service',title:'[사고 시뮬레이션] 보은선 회인–수한 구간 운행 조정',
     body:`이 공지는 실제 철도 사고가 아닌 님비레일 사고 시뮬레이션입니다.<br><br>12월 5일 10:30 선로 시설 장애 시나리오에 따라 보은선 회인–수한 구간의 양방향 열차 운행이 중단됩니다.<br><br>
 <div class="n-warn">운행 중단: 회인–수한 · 정상 운행 재개 예정: 18:30</div><br>
-<strong>운휴 열차</strong><br>문의–상주 ITX-마음 1245·1246·1247·1248·1249호가 운휴합니다. 차량 연결상 1252호도 운휴합니다.<br><br>
-1241~1244호는 사고 전에 운행을 마쳤으며, 1250·1251호는 구간 재개 뒤 정상 운행합니다. 사고 구간과 관련 없는 열차는 정상 운행합니다.<br><br>
-조정 열차 총 6편(직접 5편·차량 운용 간접 1편). 마지막 갱신: 2026-12-05 10:30.<br><br>
+<strong>운휴 열차</strong><br>문의–상주 ITX-마음 1245·1246·1247·1248·1249호와 서울–보은 ITX-새마을 1893·1895·1896호가 사고 구간 차단으로 운휴합니다. 차량 연결상 1252·1898호도 운휴합니다.<br><br>
+1241~1244호와 1891·1892·1894호는 차단 전 통과했고, 1250·1251·1897호는 구간 재개 뒤 정상 운행합니다. 사고 구간과 관련 없는 열차는 정상 운행합니다.<br><br>
+조정 열차 총 ${cancelled.size}편(직접 ${incident.directlyCancelled.length}편·차량 운용 간접 ${incident.indirectlyCancelled.length}편). 마지막 갱신: 2026-12-05 10:30.<br><br>
 <table><thead><tr><th>번호</th><th>등급</th><th>기존 출발</th><th>기존 도착</th><th>변경</th><th>사유</th></tr></thead><tbody>${adjustedRows}</tbody></table><br>
 <a href="assets/notices/20261205-boeun-incident-adjustments.svg" target="_blank" rel="noopener noreferrer">전체 운행 조정 열차 목록 보기</a><br>
 <a href="assets/notices/20261205-boeun-incident-adjustments.csv" download>전체 조정 내역 CSV 다운로드</a><br>
