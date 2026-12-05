@@ -11,6 +11,12 @@
     unaffectedAfterRecovery:Object.freeze(['1250','1251','1897']),
   });
   const cancelled=new Set([...incident.directlyCancelled,...incident.indirectlyCancelled]);
+  const rainShadow=Object.freeze({
+    id:'shadow-2026-12-05-06-heavy-rain-hoedeok-daejeon',
+    type:'폭우로 인한 선로 시설 장애',line:'경부선',between:Object.freeze(['회덕','대전']),
+    occurredAt:'2026-12-05T18:10:00+09:00',reopenedAt:'2026-12-06T11:00:00+09:00',
+    mode:'shadow',restrictedDuringClosure:90,report:'reports/2026-12-05-06-heavy-rain-shadow.md'
+  });
   function serviceDay(now=new Date()){
     // 사고 시각과 운행일은 사용자 기기의 시간대와 무관하게 한국 표준시를 따른다.
     const date=new Date(now.getTime()+9*60*60000-(4*60*60000));
@@ -37,7 +43,7 @@
       <p>${current==='restricted'?`운휴 ${cancelled.size}편 · 18:30 재개 예정`:`18:30부터 구간 운행 재개 · 당일 운휴 ${cancelled.size}편 유지`}</p></div>
       <button type="button" onclick="switchTab('notice')">운행 조정 보기</button></section>`;
   }
-  global.NIMBI_INCIDENT={incident,serviceDay,phase,disposition,
+  global.NIMBI_INCIDENT={incident,rainShadow,serviceDay,phase,disposition,
     isCancelled:(train,date,now)=>!!disposition(train,date,now),
     effectiveSequence:(numbers,date=serviceDay(),now=new Date())=>numbers.map(String).filter(no=>!disposition(no,date,now)),
     affectedNumbers:[...cancelled],renderHomeBanner};

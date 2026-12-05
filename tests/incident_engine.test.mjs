@@ -167,15 +167,19 @@ test('보은선 선로를 공유하는 서울–보은 열차도 노선 표기�
   for(const no of directlyRestricted)assert.ok(cancelled.has(no),`차단 중 운행 ${no} 누락`);
 });
 
-test('12월 5~6일 폭우 Shadow는 두 영업일을 구분하고 미확인 차량을 게시하지 않는다', () => {
+test('회덕–대전 18:10 폭우 Shadow는 두 영업일과 미검증 선로·편성을 드러낸다', () => {
   const report=JSON.parse(execFileSync(process.execPath,[new URL('../tools/incident_rain_shadow.mjs',import.meta.url).pathname],{encoding:'utf8'}));
-  assert.equal(report.durationHours,16);
+  assert.equal(report.durationMinutes,1010);
+  assert.deepEqual(report.between,['회덕','대전']);
+  assert.equal(report.from,'2026-12-05T18:10:00+09:00');
   assert.equal(report.counts.timetableInstances,3814);
-  assert.equal(report.counts.directlyAffected,76);
-  assert.equal(report.counts.restrictedDuringClosure,22);
-  assert.ok(report.segments.every(row=>row.physicalVerified));
+  assert.equal(report.counts.directlyAffected,344);
+  assert.equal(report.counts.restrictedDuringClosure,90);
+  assert.ok(report.segments.every(row=>!row.physicalVerified));
+  assert.equal(report.segments[0].closureEntryCounts.approaching_blocked_leg,12);
+  assert.equal(report.segments[0].approachingTrainKeys.length,12);
   assert.equal(report.segments[0].publishable,false);
-  assert.equal(report.segments[1].publishable,true);
+  assert.equal(report.segments[1].publishable,false);
   assert.equal(report.publishable,false);
   assert.ok(report.segments[0].unresolvedRestrictedTrainKeys.length>0);
   const keys=report.segments.flatMap(row=>row.affectedTrainKeys);

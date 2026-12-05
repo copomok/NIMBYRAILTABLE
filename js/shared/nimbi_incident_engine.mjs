@@ -202,6 +202,27 @@ export function classifyIncidentWindow(train, decision, incident) {
   return before && after ? 'mixed_clear' : before ? 'already_clear' : 'after_reopen';
 }
 
+// Scheduled position at closure is advisory evidence, never a live vehicle
+// location or permission to turn back. Delays and missing pass times can make
+// it unknown, so the planner must continue to fail closed for running trains.
+export function assessIncidentEntry(train, decision, incident) {
+  if (decision.status !== 'affected' || decision.firstBlockedLeg < 0) return { state: 'not_on_blocked_corridor', scheduleOnly: true };
+  const at = Date.parse(incident.occurredAt), stops = train.stops || [], i = decision.firstBlockedLeg;
+  const origin = stopInstant(stops[0]?.dep || stops[0]?.arr, incident);
+  const last = stopInstant(stops.at(-1)?.arr || stops.at(-1)?.dep, incident);
+  const enter = stopInstant(stops[i]?.dep || stops[i]?.arr, incident);
+  const leave = stopInstant(stops[i + 1]?.arr || stops[i + 1]?.dep, incident);
+  if (![at,origin,last,enter,leave].every(Number.isFinite)) return { state: 'unknown_time', scheduleOnly: true };
+  if (last <= at) return { state: 'completed', scheduleOnly: true };
+  if (origin >= at) return { state: 'before_departure', scheduleOnly: true };
+  if (enter <= at && at < leave) return { state: 'on_blocked_leg', scheduleOnly: true,
+    from:stationId(stops[i]),to:stationId(stops[i + 1]) };
+  if (at < enter) return { state: 'approaching_blocked_leg', scheduleOnly: true,
+    from:stationId(stops[i]),to:stationId(stops[i + 1]) };
+  return { state: 'past_first_blocked_leg', scheduleOnly: true,
+    from:stationId(stops[i]),to:stationId(stops[i + 1]) };
+}
+
 export function validateIncident(incident) {
   const issues = [];
   const from = Date.parse(incident.occurredAt), to = Date.parse(incident.reopenAt);

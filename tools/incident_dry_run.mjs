@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import vm from 'node:vm';
-import { buildCorridorIndex, blockedLineNames, classifyIncidentWindow, classifyTrain, edgeId, findTurnbackCandidates, generateConservativePlan, physicalEdgeEvidence, validateConsists, validateIncident } from '../js/shared/nimbi_incident_engine.mjs';
+import { assessIncidentEntry, buildCorridorIndex, blockedLineNames, classifyIncidentWindow, classifyTrain, edgeId, findTurnbackCandidates, generateConservativePlan, physicalEdgeEvidence, validateConsists, validateIncident } from '../js/shared/nimbi_incident_engine.mjs';
 
 // Shadow-only scenario: never mutates the normal timetable, live booking data,
 // notices, or vehicle allocations. Use --line= --between=A,B --start= --reopen=
@@ -62,7 +62,8 @@ if(!relevantLines.has(incident.line))throw new Error('Selected edge does not exi
 const decisions = trains.map(train => classifyTrain(train, blocked, corridors, relevantLines));
 const affected = decisions.filter(row => row.status === 'affected');
 const byNo = new Map(trains.map(train => [String(train.no), train]));
-const affectedWithWindow = affected.map(row => ({ ...row, incidentWindow: classifyIncidentWindow(byNo.get(row.no), row, incident) }));
+const affectedWithWindow = affected.map(row => ({ ...row, incidentWindow: classifyIncidentWindow(byNo.get(row.no), row, incident),
+  closureEntry: assessIncidentEntry(byNo.get(row.no),row,incident) }));
 const uncertain = decisions.filter(row => row.status === 'review_required');
 const unaffected = decisions.filter(row => row.status === 'unaffected');
 const rotation = validateConsists(trains, rotations.rotationSets || []);
