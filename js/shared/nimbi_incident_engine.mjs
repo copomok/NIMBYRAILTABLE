@@ -89,12 +89,18 @@ export function physicalEdgeEvidence(incident, mainlineMap) {
         const a = stationId(route.stations[index]), b = stationId(route.stations[index + 1]);
         if (edgeId(a, b) !== blockedEdge) continue;
         const geometry = route.segments?.[index], sourceTrackIds = route.segmentSources?.[index] || [];
+        const exact = route.representativeKinds?.[index] === 'exact' && geometry?.length >= 2
+          && sourceTrackIds.length > 0 && !route.unverifiedSegments?.includes(index);
+        const serviceShape = route.representativeKinds?.[index] === 'route-confirmed'
+          && route.routeSegments?.[index]?.length >= 2;
         matches.push({ routeId: route.id, from: a, to: b, kind: route.representativeKinds?.[index] || 'unknown',
           sourceTrackIds, geometryPoints: geometry?.length || 0,
-          verified: route.representativeKinds?.[index] === 'exact' && geometry?.length >= 2 && sourceTrackIds.length > 0 && !route.unverifiedSegments?.includes(index) });
+          evidenceLevel: exact ? 'physical_topology' : serviceShape ? 'confirmed_service_shape' : 'display_only',
+          verified: exact });
       }
     }
-    return { blockedEdge, verified: matches.some(item => item.verified), matches };
+    return { blockedEdge, sourceVersion: mainlineMap?.source?.sourceVersion || null,
+      verified: matches.some(item => item.verified), matches };
   });
 }
 

@@ -8,7 +8,10 @@ test('인게임 선로 출처가 있는 정확 구간만 물리 선로 근거로
   const route = { id: 'route', line: '시험선', stations: [{ name: '가' }, { name: '나' }],
     segments: [[[0, 0], [1, 1]]], segmentSources: [[123]], representativeKinds: ['exact'], unverifiedSegments: [] };
   assert.equal(physicalEdgeEvidence(incident, { routes: [route] })[0].verified, true);
+  assert.equal(physicalEdgeEvidence(incident, { routes: [route] })[0].matches[0].evidenceLevel, 'physical_topology');
   assert.equal(physicalEdgeEvidence(incident, { routes: [{ ...route, representativeKinds: ['representative'] }] })[0].verified, false);
+  assert.equal(physicalEdgeEvidence(incident, { routes: [{ ...route, representativeKinds: ['route-confirmed'], routeSegments: [[[0, 0], [1, 1]]] }] })[0].matches[0].evidenceLevel, 'confirmed_service_shape');
+  assert.equal(physicalEdgeEvidence(incident, { routes: [{ ...route, representativeKinds: ['route-confirmed'], routeSegments: [[[0, 0], [1, 1]]] }] })[0].verified, false);
   assert.equal(physicalEdgeEvidence(incident, { routes: [{ ...route, segmentSources: [[]] }] })[0].verified, false);
   assert.equal(physicalEdgeEvidence(incident, { routes: [{ ...route, unverifiedSegments: [0] }] })[0].verified, false);
 });
@@ -132,6 +135,7 @@ test('실제 시간표 2026-12-05 회인~수한 사고의 전 열차 분류는 �
   assert.equal(report.conservativeDraft.valid, true);
   assert.equal(report.physicalEvidence.length, 1);
   assert.equal(report.physicalEvidence[0].verified, true);
+  assert.equal(report.physicalEvidence[0].sourceVersion, '9ef9cd8bec9a773e43830e11d07ea7a2f3b1206f4faa7b374e5e08adbbf61530');
   assert.deepEqual(report.physicalEvidence[0].matches[0].sourceTrackIds, [10157, 10159, 10160]);
   assert.equal(report.publication.allowed, false);
 });
