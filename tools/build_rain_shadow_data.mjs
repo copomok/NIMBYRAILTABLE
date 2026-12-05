@@ -65,6 +65,22 @@ function priorDayLocation(set){
 for(const segment of report.segments){
   const prefix=new Map(segment.partialCandidates.map(row=>[row.no,row]));
   const suffix=new Map(segment.farSideCandidates.map(row=>[row.no,row]));
+  const turnbacks=new Set(Object.values(segment.turnbackCandidates).flat().map(row=>row.stationId));
+  // An approaching train may have a safe last stop that is not a verified
+  // turnback. Retire it at the nearest earlier verified berth instead.
+  if(segment.serviceDay==='2026-12-05')for(const key of segment.approachingTrainKeys){
+    const no=key.split(':')[1],candidate=prefix.get(no);
+    if(!candidate||turnbacks.has(candidate.to)&&terminalPlatform(no,candidate.to,'arrival'))continue;
+    const train=trainContext.byNo.get(no),limit=candidate.retainedStops.length;
+    for(let i=limit-1;i>0;i--){
+      const stop=train?.stops?.[i],arrival=stop?.arr||stop?.dep;
+      if(!stop||!turnbacks.has(stop.s)||!terminalPlatform(no,stop.s,'arrival')||
+        !Number.isFinite(serviceMinute(arrival)))continue;
+      prefix.set(no,{...candidate,to:stop.s,arrival,
+        retainedStops:train.stops.slice(0,i+1).map(item=>item.s)});
+      break;
+    }
+  }
   const selectedPairs=segment.rotationCompatiblePartialPairs.filter(pair=>{
     const station=pair.first.to;
     if(!['회덕','서청주'].includes(station)||pair.second.from!==station||
@@ -108,7 +124,6 @@ for(const segment of report.segments){
         row.disposition==='normal_pending_vehicle_link'?'cancelled_vehicle_link':'cancelled'];
     }));
   const raw=new Map(segment.treatments.map(row=>[row.trainKey.split(':')[1],row.disposition]));
-  const turnbacks=new Set(Object.values(segment.turnbackCandidates).flat().map(row=>row.stationId));
   const cutByNo=new Map([...prefix.values(),...suffix.values()].map(row=>[row.no,row]));
   const optimizedConsists=[];
   const berthConflicts=()=>{
@@ -591,6 +606,23 @@ for(const segment of report.segments){
     crossReassignments.some(pair=>pair.vehicle===row.id)))
     reconstructedStock.push({id:fleet.id,grade:fleet.grade,
       station:vehicleJourneys[fleet.id].station});
+  if(segment.serviceDay==='2026-12-05'){
+    // The Seoul–Jinju 1024/1027 round trip cleared the blocked edge before
+    // 18:20 and returned to Jinju at 18:46. It is an inferred (not numbered)
+    // consist available for a following-day Jinju-origin round trip.
+    const outward=trainContext.byNo.get('1024'),homeward=trainContext.byNo.get('1027');
+    const completed=new Set(segment.treatments.filter(row=>row.disposition==='completed')
+      .map(row=>row.trainKey.split(':')[1]));
+    const from=outward?.stops?.[0]?.s,to=outward?.stops?.at(-1)?.s;
+    const turnaround=serviceMinute(homeward?.stops?.[0]?.dep)-
+      serviceMinute(outward?.stops?.at(-1)?.arr);
+    if(completed.has('1024')&&completed.has('1027')&&
+      outward.grade===homeward.grade&&from==='진주'&&to==='서울'&&
+      homeward.stops[0].s===to&&homeward.stops.at(-1).s===from&&
+      turnaround>=5&&
+      !fleets.some(fleet=>fleet.trips.some(trip=>['1024','1027'].includes(trip.no))))
+      reconstructedStock.push({id:'reconstructed:1024/1027',grade:outward.grade,station:from});
+  }
   const finalBerthConflict=berthConflicts().find(key=>!baselineBerthConflicts.has(key));
   if(finalBerthConflict)throw new Error(`Overlapping turnback berth ${segment.serviceDay}:${finalBerthConflict}`);
   for(const row of segment.treatments){

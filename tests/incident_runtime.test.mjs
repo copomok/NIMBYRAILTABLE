@@ -138,12 +138,17 @@ test('폭우 Shadow 전수 검토표는 날짜별 상태와 부분 운행 후보
   assert.equal(plan.from,'2026-12-05T18:20:00+09:00');
   assert.equal(plan.status,'operational');
   assert.equal(Object.keys(plan.dates['2026-12-05'].partial).length,36);
-  assert.equal(Object.keys(plan.dates['2026-12-06'].partial).length,28);
+  assert.equal(Object.keys(plan.dates['2026-12-06'].partial).length,30);
   assert.equal(plan.dates['2026-12-05'].approvedPairs.length,5);
   assert.equal(plan.dates['2026-12-06'].approvedPairs.length,3);
-  assert.equal(Object.values(plan.dates).reduce((sum,row)=>sum+Object.keys(row.partial).length,0),64);
+  assert.equal(Object.values(plan.dates).reduce((sum,row)=>sum+Object.keys(row.partial).length,0),66);
   assert.equal(Object.values(plan.dates).reduce((sum,row)=>sum+
-    Object.values(row.treatments).filter(status=>!status.startsWith('shortened_')).length,0),116);
+    Object.values(row.treatments).filter(status=>!status.startsWith('shortened_')).length,0),114);
+  assert.equal(plan.dates['2026-12-05'].partial['1029'].to,'북청주');
+  assert.equal(plan.dates['2026-12-06'].partial['1022'].to,'대전');
+  assert.equal(plan.dates['2026-12-06'].partial['1023'].from,'대전');
+  assert.ok(plan.dates['2026-12-06'].crossReassignments.some(row=>
+    row.vehicle==='reconstructed:1024/1027'&&row.first==='1022'&&row.second==='1023'));
   assert.equal(plan.dates['2026-12-05'].inferredTurnbacks.length,4);
   assert.equal(plan.dates['2026-12-06'].inferredTurnbacks.length,3);
   assert.ok(plan.dates['2026-12-05'].inferredTurnbacks.some(row=>
