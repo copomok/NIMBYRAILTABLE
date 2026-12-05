@@ -16,7 +16,7 @@
     id:'shadow-2026-12-05-06-heavy-rain-hoedeok-daejeon',
     type:'폭우로 인한 선로 시설 장애',line:'경부선',between:Object.freeze(['회덕','대전']),
     occurredAt:'2026-12-05T18:20:00+09:00',reopenedAt:'2026-12-06T11:00:00+09:00',
-    mode:'emergency_operation',restrictedDuringClosure:98,partialCandidates:76,rotationCompatiblePairs:9,
+    mode:'emergency_operation',restrictedDuringClosure:98,partialCandidates:76,rotationCompatiblePairs:12,
     cleanupAt:'2026-12-07T04:00:00+09:00',
     report:'reports/2026-12-05-06-heavy-rain-shadow.md'
   });

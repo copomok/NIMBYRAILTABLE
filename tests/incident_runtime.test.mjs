@@ -105,7 +105,7 @@ test('회덕–대전 폭우는 18:20부터 미확정 열차를 보수적으로 
   assert.equal(api.rainShadow.partialCandidates,report.segments.reduce((sum,row)=>sum+row.partialCandidates.length,0));
   assert.equal(api.rainShadow.rotationCompatiblePairs,report.segments.reduce((sum,row)=>sum+row.rotationCompatiblePartialPairs.length,0));
   assert.equal(api.isCancelled({no:'120'},'2026-12-05'),false);
-  assert.equal(api.isCancelled({no:'1424'},'2026-12-05'),true);
+  assert.equal(api.isCancelled({no:'1424'},'2026-12-05'),false);
   assert.equal(api.isCancelled({no:'1422'},'2026-12-05'),false);
   assert.equal(api.isCancelled({no:'1402'},'2026-12-06'),true); // future trip not sold before its service day
   assert.equal(runtime('2026-12-06T07:00:00+09:00').api.isCancelled({no:'1402'},'2026-12-06'),false);
@@ -137,10 +137,19 @@ test('폭우 Shadow 전수 검토표는 날짜별 상태와 부분 운행 후보
   const plan=context.NIMBI_INCIDENT.rainPlan;
   assert.equal(plan.from,'2026-12-05T18:20:00+09:00');
   assert.equal(plan.status,'operational');
-  assert.equal(Object.keys(plan.dates['2026-12-05'].partial).length,12);
-  assert.equal(Object.keys(plan.dates['2026-12-06'].partial).length,4);
+  assert.equal(Object.keys(plan.dates['2026-12-05'].partial).length,20);
+  assert.equal(Object.keys(plan.dates['2026-12-06'].partial).length,12);
+  assert.equal(plan.dates['2026-12-05'].approvedPairs.length,6);
+  assert.equal(plan.dates['2026-12-06'].approvedPairs.length,6);
+  assert.equal(Object.values(plan.dates).reduce((sum,row)=>sum+Object.keys(row.partial).length,0),32);
+  assert.equal(Object.values(plan.dates).reduce((sum,row)=>sum+
+    Object.values(row.treatments).filter(status=>!status.startsWith('shortened_')).length,0),192);
+  assert.ok(plan.dates['2026-12-05'].approvedPairs.some(([first,second])=>first==='1269'&&second==='1270'));
+  assert.ok(plan.dates['2026-12-06'].approvedPairs.some(([first,second])=>first==='1353'&&second==='1356'));
   assert.equal(plan.dates['2026-12-05'].treatments['120'],'shortened_prefix');
-  assert.equal(plan.dates['2026-12-05'].treatments['1424'],'cancelled');
+  assert.equal(plan.dates['2026-12-05'].treatments['1424'],'shortened_prefix');
+  assert.equal(plan.dates['2026-12-05'].treatments['1366'],'shortened_suffix');
+  assert.equal(plan.dates['2026-12-06'].treatments['1351'],'shortened_prefix');
   assert.equal(plan.dates['2026-12-06'].treatments['1405'],'shortened_suffix');
   const page=fs.readFileSync(new URL('../index.html',import.meta.url),'utf8');
   assert.ok(page.indexOf('nimbi_active_incident_plan.js')<page.indexOf('nimbi_incident_plan.js'));

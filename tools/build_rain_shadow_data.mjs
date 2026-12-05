@@ -8,35 +8,53 @@ const report=JSON.parse(execFileSync(process.execPath,[new URL('./incident_rain_
 if(report.publishable||report.from!=='2026-12-05T18:20:00+09:00'||report.counts.timetableInstances!==3814)
   throw new Error('Unexpected rain scenario or publication state');
 const dates={};
-// Only these same-consist Hoedeok turnbacks pass the available platform and
-// occupancy checks. The Seocheongju turnback is not confirmed; the two 12/5
-// Chungbuk returns overlap on platform 32, so only the earlier one operates.
-const approvedPairs={
-  '2026-12-05':[['1422','1427']],
-  '2026-12-06':[['1402','1405'],['1404','1409']],
-};
 const platforms={};vm.createContext(platforms);
-vm.runInContext(`${fs.readFileSync(new URL('../data/nimbi_realplat.js',import.meta.url),'utf8')};globalThis.byNo=REAL_PLAT`,platforms);
+vm.runInContext(`${fs.readFileSync(new URL('../data/nimbi_platform_db.js',import.meta.url),'utf8')};${fs.readFileSync(new URL('../data/nimbi_realplat.js',import.meta.url),'utf8')};globalThis.byNo=REAL_PLAT;globalThis.byStation=PLATFORM_DB`,platforms);
+const trainContext={};vm.createContext(trainContext);
+for(const name of [
+  'nimbi_rail_data','nimbi_north_ingame_routes','nimbi_station_data',
+  'nimbi_north_station_revision','nimbi_north_rail_revision','nimbi_gonam_itx_revision',
+  'nimbi_pass_stations_revision','nimbi_20261027_revision','nimbi_realplat','nimbi_homonyms',
+  'nimbi_regional_platforms','nimbi_gyeongui_20261027_revision',
+  'nimbi_nyongwon_20261027_stations','nimbi_global_schedule_revision','nimbi_20261030_revision'
+])vm.runInContext(fs.readFileSync(new URL(`../data/${name}.js`,import.meta.url),'utf8'),trainContext);
+vm.runInContext('globalThis.byNo=new Map(ALL_TRAINS.map(train=>[String(train.no),train]))',trainContext);
 const serviceMinute=value=>{const [hour,minute]=String(value).split(':').map(Number);return hour*60+minute};
+function terminalPlatform(no,station,role){
+  const train=trainContext.byNo.get(no),stop=train?.stops?.find(row=>row.s===station);
+  const actual=Number(platforms.byNo[no]?.[station]||stop?.p);
+  if(Number.isInteger(actual)&&actual>0)return actual;
+  // The Seoul–Daejeon Mugunghwa line uses 32/33 at Hoedeok in the in-game
+  // station platform table. Train-specific pass records omit that platform.
+  const expected=role==='arrival'?32:33;
+  const entry=platforms.byStation?.['회덕']?.[expected];
+  if(station==='회덕'&&train?.grade==='무궁화호'&&
+    entry?.l?.some(line=>line.includes('서울-대전 무궁화호'))&&
+    [train.stops[0]?.s,train.stops.at(-1)?.s].sort().join('-')==='대전-서울')return expected;
+  return null;
+}
 for(const segment of report.segments){
   const prefix=new Map(segment.partialCandidates.map(row=>[row.no,row]));
   const suffix=new Map(segment.farSideCandidates.map(row=>[row.no,row]));
-  const selectedPairs=(approvedPairs[segment.serviceDay]||[]).map(([first,second])=>{
-    const pair=segment.rotationCompatiblePartialPairs.find(row=>row.first.no===first&&row.second.no===second);
-    if(!pair||!Object.values(pair.verified).every(Boolean)||pair.first.to!=='회덕'||pair.second.from!=='회덕')
-      throw new Error(`Unverified Hoedeok turnback ${segment.serviceDay}:${first}/${second}`);
-    if(!Number.isInteger(platforms.byNo[first]?.회덕)||!Number.isInteger(platforms.byNo[second]?.회덕))
-      throw new Error(`Missing in-game Hoedeok platform ${segment.serviceDay}:${first}/${second}`);
-    if(serviceMinute(pair.second.departure)-serviceMinute(pair.first.arrival)<5)
-      throw new Error(`Insufficient turnback time ${segment.serviceDay}:${first}/${second}`);
-    return pair;
+  const selectedPairs=segment.rotationCompatiblePartialPairs.filter(pair=>{
+    const station=pair.first.to;
+    if(!['회덕','서청주'].includes(station)||pair.second.from!==station||
+      !Object.values(pair.verified).every(Boolean))return false;
+    if(!terminalPlatform(pair.first.no,station,'arrival')||
+      !terminalPlatform(pair.second.no,station,'departure'))return false;
+    return serviceMinute(pair.second.departure)-serviceMinute(pair.first.arrival)>=5;
   });
   for(let i=0;i<selectedPairs.length;i++)for(let j=i+1;j<selectedPairs.length;j++){
     const first=selectedPairs[i],second=selectedPairs[j];
-    const samePlatform=platforms.byNo[first.first.no].회덕===platforms.byNo[second.first.no].회덕;
-    const overlaps=serviceMinute(first.first.arrival)<serviceMinute(second.second.departure)&&
-      serviceMinute(second.first.arrival)<serviceMinute(first.second.departure);
-    if(samePlatform&&overlaps)throw new Error(`Overlapping Hoedeok turnbacks ${segment.serviceDay}`);
+    if(first.first.to!==second.first.to)continue;
+    const station=first.first.to;
+    for(const a of [{no:first.first.no,at:first.first.arrival,role:'arrival'},
+      {no:first.second.no,at:first.second.departure,role:'departure'}])
+      for(const b of [{no:second.first.no,at:second.first.arrival,role:'arrival'},
+        {no:second.second.no,at:second.second.departure,role:'departure'}])
+        if(terminalPlatform(a.no,station,a.role)===terminalPlatform(b.no,station,b.role)&&
+          Math.abs(serviceMinute(a.at)-serviceMinute(b.at))<5)
+          throw new Error(`Overlapping turnback berth ${segment.serviceDay}:${station}`);
   }
   const active=segment.serviceDay==='2026-12-05'?
     new Set(segment.approachingTrainKeys.map(key=>key.split(':')[1]).filter(no=>prefix.has(no))):new Set();
@@ -65,7 +83,7 @@ for(const segment of report.segments){
   const counts=Object.fromEntries([...new Set(Object.values(treatments))].map(status=>
     [status,Object.values(treatments).filter(value=>value===status).length]));
   dates[segment.serviceDay]={treatments,partial:activePartial,counts,auditCounts:segment.treatmentCounts,
-    approvedPairs:approvedPairs[segment.serviceDay]||[]};
+    approvedPairs:selectedPairs.map(pair=>[pair.first.no,pair.second.no])};
 }
 const payload={id:report.id,line:report.line,between:report.between,from:report.from,to:report.to,
   status:'operational',source:'tools/incident_rain_shadow.mjs',counts:report.counts,dates};
@@ -74,7 +92,7 @@ const q=value=>`"${String(value??'').replace(/"/g,'""')}"`;
 const rows=[['운행일','열차번호','검토 상태','후보 출발역','후보 도착역','비고']];
 for(const segment of report.segments)for(const row of segment.treatments){
   const no=row.trainKey.split(':')[1],partial=dates[segment.serviceDay].partial[no];
-  rows.push([segment.serviceDay,no,row.disposition,partial?.from||'',partial?.to||'',
+  rows.push([segment.serviceDay,no,dates[segment.serviceDay].treatments[no]||row.disposition,partial?.from||'',partial?.to||'',
     partial?`실운행 단축: ${partial.from}→${partial.to}`:'']);
 }
 const csv='\ufeff'+rows.map(row=>row.map(q).join(',')).join('\n')+'\n';

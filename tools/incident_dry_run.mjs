@@ -105,7 +105,8 @@ for(const set of affectedConsists)for(let i=0;i+1<set.normalSequence.length;i++)
   const otherRestricted=keepers.filter(no=>no!==firstNo&&no!==secondNo);
   const overrides=new Map([[firstNo,adjustedFirst],[secondNo,adjustedSecond]]);
   const consistCheck=validateConsists(trains,[{id:set.id,seq:set.normalSequence}],overrides);
-  const pathChecks=[adjustedFirst,adjustedSecond].map(train=>classifyTrain(train,blocked,corridors,relevantLines));
+  const pathChecks=[adjustedFirst,adjustedSecond].map(train=>
+    classifyTrain(train,blocked,corridors,relevantLines,ingameRoutes.lines));
   const safePath=pathChecks.every(result=>result.status==='unaffected');
   if(!otherRestricted.length&&consistCheck.valid&&safePath)rotationCompatiblePartialPairs.push({consist:set.id,
     originalSequence:set.normalSequence,first:{no:firstNo,from:first.from,to:first.to,arrival:first.arrival},

@@ -242,8 +242,8 @@ test('회덕–대전 18:20 폭우 Shadow는 두 영업일과 구간 단축 후�
   assert.equal(report.segments[0].approachingTrainKeys.length,12);
   assert.equal(report.segments[0].partialCandidates.length,42);
   assert.equal(report.segments[1].partialCandidates.length,34);
-  assert.equal(report.segments[0].rotationCompatiblePartialPairs.length,4);
-  assert.equal(report.segments[1].rotationCompatiblePartialPairs.length,5);
+  assert.equal(report.segments[0].rotationCompatiblePartialPairs.length,6);
+  assert.equal(report.segments[1].rotationCompatiblePartialPairs.length,6);
   for(const segment of report.segments)for(const pair of segment.rotationCompatiblePartialPairs){
     assert.equal(pair.first.to,pair.second.from);
     assert.equal(pair.verified.continuousConsist,true);
