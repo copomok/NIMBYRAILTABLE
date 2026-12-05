@@ -18,12 +18,32 @@ const segmentReports=segments.map(({serviceDay,from,to})=>{
   const uncovered=restricted.filter(row=>!changed.has(row.no)||unsafe.has(row.no));
   const closureEntryCounts=Object.fromEntries([...new Set(result.affected.map(row=>row.closureEntry.state))].map(state=>
     [state,result.affected.filter(row=>row.closureEntry.state===state).length]));
+  const pairFirst=new Set(result.rotationCompatiblePartialPairs.map(pair=>pair.first.no));
+  const pairSecond=new Set(result.rotationCompatiblePartialPairs.map(pair=>pair.second.no));
+  const byAffected=new Map(result.affected.map(row=>[row.no,row]));
+  const treatments=result.trainDecisions.map(decision=>{
+    const no=decision.no,trainKey=`${serviceDay}:${no}`,affected=byAffected.get(no);
+    let disposition='normal';
+    if(decision.status==='review_required')disposition='route_review';
+    else if(affected?.incidentWindow==='already_clear')disposition='completed';
+    else if(affected?.incidentWindow==='restricted'){
+      if(pairFirst.has(no))disposition='shortened_prefix_candidate';
+      else if(pairSecond.has(no))disposition='shortened_suffix_candidate';
+      else if(unsafe.has(no))disposition='held_location_review';
+      else disposition='cancelled_candidate';
+    }else if(affected?.incidentWindow==='review_required')disposition='time_review';
+    else if(affected?.incidentWindow==='after_reopen')disposition='normal_pending_vehicle_link';
+    return {trainKey,disposition};
+  });
+  const treatmentCounts=Object.fromEntries([...new Set(treatments.map(row=>row.disposition))].map(disposition=>
+    [disposition,treatments.filter(row=>row.disposition===disposition).length]));
   return {serviceDay,from,to,physicalVerified:result.publication.checks.physicalEdgesVerified,
     directStopPairAudit:result.directStopPairAudit,
     totals:result.totals,closureEntryCounts,affectedTrainKeys:result.affected.map(row=>`${serviceDay}:${row.no}`),
     partialCandidates:result.partialCandidates.map(row=>({...row,trainKey:`${serviceDay}:${row.no}`})),
     farSideCandidates:result.farSideCandidates.map(row=>({...row,trainKey:`${serviceDay}:${row.no}`})),
     rotationCompatiblePartialPairs:result.rotationCompatiblePartialPairs,
+    treatments,treatmentCounts,
     restrictedTrainKeys:restricted.map(row=>`${serviceDay}:${row.no}`),
     approachingTrainKeys:restricted.filter(row=>row.closureEntry.state==='approaching_blocked_leg').map(row=>`${serviceDay}:${row.no}`),
     proposedCancelledTrainKeys:result.conservativeDraft.changedTrains.map(row=>`${serviceDay}:${row.no}`),

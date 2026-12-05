@@ -218,6 +218,13 @@ test('회덕–대전 18:20 폭우 Shadow는 두 영업일과 구간 단축 후�
     assert.equal(pair.verified.noBlockedEdge,true);
     assert.equal(pair.requiresTurnbackVerification,true);
   }
+  for(const segment of report.segments){
+    assert.equal(segment.treatments.length,1907);
+    const treatments=new Map(segment.treatments.map(row=>[row.trainKey,row.disposition]));
+    assert.equal(treatments.size,1907);
+    for(const key of segment.restrictedTrainKeys)assert.notEqual(treatments.get(key),'normal');
+    assert.equal(segment.treatmentCounts.route_review,166);
+  }
   for(const segment of report.segments)for(const candidate of segment.partialCandidates){
     assert.notEqual(candidate.to,candidate.originalTo);
     assert.equal(candidate.retainedStops.at(-1),candidate.to);
