@@ -180,3 +180,16 @@ test('recovers missing display tracks without adding topology edges or overwriti
  assert.deepEqual(approach.verifiedEndpoint,geometry.at(-1));
  assert.ok(distanceKm(approach.verifiedEndpoint,[126.388107,34.793572])>1);
 });
+
+test('Sejong and Suncheon approaches preserve the source branches and unverified gap',()=>{
+ const sejong=map.partialRouteVariants.find(item=>item.id==='sejong-seodaejeon-eastern-approach');
+ assert.equal(sejong.sourceVersion,latest.source.sha256);
+ const [north,south]=sejong.geometryParts;
+ assert.deepEqual(Array.from(north,p=>Array.from(p)),Array.from(latest.tracks[106].slice(27,42).reverse(),p=>Array.from(p)));
+ assert.deepEqual(Array.from(south,p=>Array.from(p)),[latest.tracks[131][1],latest.tracks[131][0],...latest.tracks[132].slice(2,22)].map(p=>Array.from(p)));
+ assert.notDeepEqual(north.at(-1),south[0]);
+ const suncheon=map.routeVariants.find(item=>item.id==='jeolla-suncheon-northern-curve');
+ assert.equal(suncheon.line,'전라선');
+ assert.equal(suncheon.preserveEndpoints,true);
+ assert.deepEqual(Array.from(suncheon.geometry,p=>Array.from(p)),[...latest.tracks[764].slice(1,10).reverse(),latest.tracks[762][1]].map(p=>Array.from(p)));
+});
