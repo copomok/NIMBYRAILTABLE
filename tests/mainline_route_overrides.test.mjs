@@ -163,3 +163,20 @@ test('restored corridors carry shared source evidence and explicit route joins',
  }
  assert.equal(map.unconfirmedRouteSegments.length,0);
 });
+
+test('recovers missing display tracks without adding topology edges or overwriting the source',()=>{
+ const tracks=map.recoveredDisplayTracks;
+ assert.deepEqual(Array.from(tracks,track=>track.originalTrackId),['75be4c2:8099','75be4c2:1813','75be4c2:1814']);
+ for(const track of tracks){
+  assert.equal(track.sourceVersion,latest.source.sha256);
+  assert.equal(track.sourceSimplifyToleranceMeters,5);
+  assert.ok(!map.topologyLinks.some(link=>link.id===track.id));
+ }
+ assert.ok(hasPoint(tracks[0].geometry,[126.814447,37.626409]));
+ assert.ok(hasPoint(tracks[1].geometry,[126.587504,35.111626]));
+ assert.ok(hasPoint(tracks[2].geometry,[126.587497,35.11167]));
+ const approach=map.incompleteApproaches.find(item=>item.station==='목포');
+ const {geometry}=segment('gyeongjeon:0','남악','목포');
+ assert.deepEqual(approach.verifiedEndpoint,geometry.at(-1));
+ assert.ok(distanceKm(approach.verifiedEndpoint,[126.388107,34.793572])>1);
+});
