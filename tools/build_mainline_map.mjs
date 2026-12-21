@@ -60,14 +60,14 @@ function cutAtStation(name,[a,b],[c,d]){
 const munuiAnchor=cutAtStation('문의',gyeongbuTrack[9],gyeongbuTrack[10]);
 const hoedeokAnchor=cutAtStation('회덕',daejeonApproach[1],daejeonApproach[2]);
 const sourceTrackOverrides=[
- {from:'상당',to:'문의',geometry:[...gyeongbuTrack.slice(10,17).reverse(),munuiAnchor]},
- {from:'문의',to:'신탄진',geometry:[munuiAnchor,...gyeongbuTrack.slice(0,10).reverse()]},
- {from:'신탄진',to:'회덕',geometry:[...sintanjinApproach.slice(0,15).reverse(),hoedeokAnchor]},
- {from:'회덕',to:'대전',geometry:[hoedeokAnchor,...daejeonApproach.slice(2,24)]}
+ {from:'상당',to:'문의',sourcePath:146,geometry:[...gyeongbuTrack.slice(10,17).reverse(),munuiAnchor]},
+ {from:'문의',to:'신탄진',sourcePath:146,geometry:[munuiAnchor,...gyeongbuTrack.slice(0,10).reverse()]},
+ {from:'신탄진',to:'회덕',sourcePath:138,geometry:[...sintanjinApproach.slice(0,15).reverse(),hoedeokAnchor]},
+ {from:'회덕',to:'대전',sourcePath:139,geometry:[hoedeokAnchor,...daejeonApproach.slice(2,24)]}
 ];
-for(const override of sourceTrackOverrides)overrideByPair.set(`gyeongbu:0\0${override.from}\0${override.to}`,{
+const documentedSourceSlices=new Map(sourceTrackOverrides.map(override=>[`gyeongbu:0\0${override.from}\0${override.to}`,{
  ...override,verificationMethod:'game-save-contiguous-track-slice',source:'동일 저장 파일 원본 tracks 146·138·139의 경부선 본선',preserveEndpoints:true
-});
+}]));
 
 // Restore omitted vertices only between two points already present in the
 // representative path and in exactly one distinct continuous source slice.
@@ -108,8 +108,13 @@ const routes=[];let verifiedSegments=0,unverifiedSegments=0;
 for(const [key,line] of Object.entries(lines))for(const [routeIndex,route] of (line.routes||[]).entries()){
  const id=`${key}:${routeIndex}`,omitted=omittedByRoute.get(id)||new Set(),originalStations=(route.stations||[]).map((station,originalIndex)=>{const coord=coordinate(station.n);if(!coord)throw new Error(`${line.name}: ${station.n}의 실제 좌표를 찾지 못했습니다.`);return {name:station.n,...coord,originalIndex};}),stations=originalStations.filter(station=>!omitted.has(station.name));
  if(stations.length<2)continue;const baseline=displayById.get(id);if(!baseline||baseline.length!==originalStations.length-1)throw new Error(`${id}: 정상 표시 기준 선형이 없습니다.`);const segments=[],segmentSources=[],segmentTopologyLinks=[],displaySegments=[],routeSegments=[],segmentVerification=[];
- for(let i=1;i<stations.length;i++){const blocked=blockedRepresentativePairs.has(variantKey(stations[i-1].name,stations[i].name)),match=blocked?null:verifiedTrackRoute(stations[i-1],stations[i]);if(!match){segments.push(null);segmentSources.push([]);segmentTopologyLinks.push([]);unverifiedSegments++;continue;}segments.push(match.geometry.map(point=>[+point.lon.toFixed(6),+point.lat.toFixed(6)]));segmentSources.push(match.sourcePaths);segmentTopologyLinks.push(match.topologyLinkIds);verifiedSegments++;}
- for(let index=0;index<stations.length-1;index++){const from=stations[index],to=stations[index+1],override=overrideByPair.get(`${id}\0${from.name}\0${to.name}`),fallback=mergeDisplay(baseline.slice(from.originalIndex,to.originalIndex));displaySegments.push(override?.geometry||(!segments[index]&&fallback.length>1?restoreRepresentativeVertices(fallback):fallback));routeSegments.push(override?.geometry||null);segmentVerification.push(override?{verificationMethod:override.verificationMethod,source:override.source,sourceVersion:overrides.source.sha256,parserGapMaxMeters:override.parserGapMaxMeters||0,...(override.preserveEndpoints?{preserveEndpoints:true}:{})}:null);}
+ for(let i=1;i<stations.length;i++){
+  const slice=documentedSourceSlices.get(`${id}\0${stations[i-1].name}\0${stations[i].name}`);
+  if(slice){
+   segments.push(slice.geometry);segmentSources.push([slice.sourcePath]);segmentTopologyLinks.push([]);verifiedSegments++;continue;
+  }
+  const blocked=blockedRepresentativePairs.has(variantKey(stations[i-1].name,stations[i].name)),match=blocked?null:verifiedTrackRoute(stations[i-1],stations[i]);if(!match){segments.push(null);segmentSources.push([]);segmentTopologyLinks.push([]);unverifiedSegments++;continue;}segments.push(match.geometry.map(point=>[+point.lon.toFixed(6),+point.lat.toFixed(6)]));segmentSources.push(match.sourcePaths);segmentTopologyLinks.push(match.topologyLinkIds);verifiedSegments++;}
+ for(let index=0;index<stations.length-1;index++){const from=stations[index],to=stations[index+1],key=`${id}\0${from.name}\0${to.name}`,override=overrideByPair.get(key),slice=documentedSourceSlices.get(key),verification=override||slice,fallback=mergeDisplay(baseline.slice(from.originalIndex,to.originalIndex));displaySegments.push(verification?.geometry||(!segments[index]&&fallback.length>1?restoreRepresentativeVertices(fallback):fallback));routeSegments.push(override?.geometry||null);segmentVerification.push(verification?{verificationMethod:verification.verificationMethod,source:verification.source,sourceVersion:overrides.source.sha256,parserGapMaxMeters:verification.parserGapMaxMeters||0,...(verification.preserveEndpoints?{preserveEndpoints:true}:{})}:null);}
  const representativeKinds=segments.map((segment,index)=>{if(routeSegments[index])return 'route-confirmed';const from=stations[index].name,to=stations[index+1].name,depot=/차량기지|차량사업소|기지/.test(`${from} ${to}`);return segment?'exact':!depot&&!blockedRepresentativePairs.has(variantKey(from,to))?'representative':'unavailable';});
  routes.push({id,line:line.name,name:route.name||line.name,color:route.color||line.color||'#64748b',north:key==='north',stations:stations.map(({originalIndex,...station})=>station),displaySegments,routeSegments,segments,representativeKinds,segmentVerification,segmentSources,segmentTopologyLinks,unverifiedSegments:segments.map((segment,index)=>segment?null:index).filter(index=>index!==null)});
 }

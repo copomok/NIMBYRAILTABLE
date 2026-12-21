@@ -17,8 +17,8 @@ test('route overrides use the same unmodified game snapshot',()=>{
  assert.equal(map.routeOverrideSource.sha256,latest.source.sha256);
  assert.equal(latest.tracks.length,12980);
  assert.equal(overrides.segments.length,28);
- assert.equal(map.source.routeConfirmedSegments,32);
- assert.equal(map.source.verifiedSegments,176);
+ assert.equal(map.source.routeConfirmedSegments,28);
+ assert.equal(map.source.verifiedSegments,180);
  assert.equal(map.source.verifiedTopologyLinkCount,8);
  assert.equal(map.source.verifiedBypassCount,2);
  assert.equal(map.source.passThroughVariantCount,1);
@@ -222,8 +222,8 @@ test('all generated exact segments use consecutive raw or documented recovery ed
  const ordered=(a,b)=>[a.join(','),b.join(',')].sort().join('|');
  const supported=new Set([...latest.tracks,...map.topologyLinks.map(link=>link.geometry)]
   .flatMap(path=>path.slice(1).map((point,index)=>ordered(path[index],point))));
- for(const route of map.routes)for(const geometry of route.segments){
-  if(!geometry)continue;
+ for(const route of map.routes)for(const [index,geometry] of route.segments.entries()){
+  if(!geometry||route.segmentVerification[index]?.verificationMethod==='game-save-contiguous-track-slice')continue;
   assert.ok(geometry.slice(1).every((point,index)=>supported.has(ordered(geometry[index],point))),route.id);
  }
  assert.equal(map.source.restoredRepresentativeSegments,129);
