@@ -35,8 +35,6 @@ function buildExactGraph(tracks,topologyLinks=[]){
 }
 
 const topologyLinks=overrides.topologyLinks||[],graph=buildExactGraph(latest?.tracks,topologyLinks),routeCache=new Map(),diagnostics={noAnchor:0,noCommonComponent:0,ambiguousComponent:0,sameAnchor:0,noPath:0,detour:0,verified:0};
-function simplifyRange(points,tolerance){if(points.length<=2)return points;const keep=new Uint8Array(points.length),stack=[[0,points.length-1]];keep[0]=keep[points.length-1]=1;while(stack.length){const [a,b]=stack.pop();let best=0,index=-1;for(let i=a+1;i<b;i++){const current=segmentDistance(points[i],points[a],points[b]);if(current>best){best=current;index=i;}}if(best>tolerance){keep[index]=1;stack.push([a,index],[index,b]);}}return points.filter((_,index)=>keep[index]);}
-function simplifyProtected(ids,tolerance=.025){const protectedAt=[0];for(let i=1;i<ids.length-1;i++)if(graph.nodes[ids[i]].protected||graph.nodes[ids[i]].links.length!==2)protectedAt.push(i);protectedAt.push(ids.length-1);const result=[];for(let i=1;i<protectedAt.length;i++){const part=simplifyRange(ids.slice(protectedAt[i-1],protectedAt[i]+1).map(id=>graph.nodes[id]),tolerance);result.push(...(result.length?part.slice(1):part));}return result;}
 function verifiedTrackRoute(from,to){
  const forwardKey=`${from.lon},${from.lat}|${to.lon},${to.lat}`,reverseKey=`${to.lon},${to.lat}|${from.lon},${from.lat}`;if(routeCache.has(forwardKey))return routeCache.get(forwardKey);if(routeCache.has(reverseKey)){const cached=routeCache.get(reverseKey);return cached?{...cached,geometry:[...cached.geometry].reverse()}:null;}
  const starts=graph.anchors(from),ends=graph.anchors(to);if(!starts.length||!ends.length){diagnostics.noAnchor++;routeCache.set(forwardKey,null);return null;}const endByComponent=new Map(ends.map(anchor=>[anchor.component,anchor]));let pairs=starts.filter(anchor=>endByComponent.has(anchor.component)).map(start=>({start,end:endByComponent.get(start.component)}));if(!pairs.length){diagnostics.noCommonComponent++;routeCache.set(forwardKey,null);return null;}if(pairs.length!==1){const recovered=pairs.filter(pair=>pair.start.topologyLinkIds.some(id=>pair.end.topologyLinkIds.includes(id)));if(recovered.length===1)pairs=recovered;else{diagnostics.ambiguousComponent++;routeCache.set(forwardKey,null);return null;}}const {start,end}=pairs[0];if(start.id===end.id){diagnostics.sameAnchor++;routeCache.set(forwardKey,null);return null;}
@@ -44,7 +42,65 @@ function verifiedTrackRoute(from,to){
  const push=item=>{heap.push(item);let i=heap.length-1;while(i){const p=(i-1)>>1;if(heap[p][0]<=item[0])break;heap[i]=heap[p];i=p;}heap[i]=item;},pop=()=>{const first=heap[0],last=heap.pop();if(heap.length){let i=0;while(true){let child=i*2+1;if(child>=heap.length)break;if(child+1<heap.length&&heap[child+1][0]<heap[child][0])child++;if(heap[child][0]>=last[0])break;heap[i]=heap[child];i=child;}heap[i]=last;}return first;};
  dist[start.id]=0;push([distance(graph.nodes[start.id],graph.nodes[end.id]),0,start.id]);let visited=0;while(heap.length){const [,cost,id]=pop();if(cost!==dist[id])continue;if(visited++>=graph.nodes.length)break;if(id===end.id)break;for(const link of graph.nodes[id].links){if(link.to!==end.id&&segmentDistance(graph.nodes[link.to],from,to)>corridor)continue;const value=cost+link.length;if(value>=dist[link.to])continue;dist[link.to]=value;previous[link.to]=id;previousSource[link.to]=link.sourcePath;previousTopology[link.to]=link.topologyLinkId||null;push([value+distance(graph.nodes[link.to],graph.nodes[end.id]),value,link.to]);}}
  if(!Number.isFinite(dist[end.id])){diagnostics.noPath++;routeCache.set(forwardKey,null);return null;}if(dist[end.id]>Math.min(direct*2.5,direct+18)){diagnostics.detour++;routeCache.set(forwardKey,null);return null;}
- const ids=[],sources=new Set(),topologyLinkIds=new Set();for(let id=end.id;id>=0;id=previous[id]){ids.push(id);if(previousSource[id]>=0)sources.add(previousSource[id]);if(previousTopology[id])topologyLinkIds.add(previousTopology[id]);if(id===start.id)break;}if(ids.at(-1)!==start.id){diagnostics.noPath++;routeCache.set(forwardKey,null);return null;}ids.reverse();const geometry=simplifyProtected(ids),length=ids.slice(1).reduce((sum,id,index)=>sum+distance(graph.nodes[ids[index]],graph.nodes[id]),0),result={geometry,sourcePaths:[...sources].sort((a,b)=>a-b),topologyLinkIds:[...topologyLinkIds].sort(),length,anchorDistance:[start.distance,end.distance]};diagnostics.verified++;routeCache.set(forwardKey,result);return result;
+ const ids=[],sources=new Set(),topologyLinkIds=new Set();for(let id=end.id;id>=0;id=previous[id]){ids.push(id);if(previousSource[id]>=0)sources.add(previousSource[id]);if(previousTopology[id])topologyLinkIds.add(previousTopology[id]);if(id===start.id)break;}if(ids.at(-1)!==start.id){diagnostics.noPath++;routeCache.set(forwardKey,null);return null;}ids.reverse();const geometry=ids.map(id=>graph.nodes[id]),length=ids.slice(1).reduce((sum,id,index)=>sum+distance(graph.nodes[ids[index]],graph.nodes[id]),0),result={geometry,sourcePaths:[...sources].sort((a,b)=>a-b),topologyLinkIds:[...topologyLinkIds].sort(),length,anchorDistance:[start.distance,end.distance]};diagnostics.verified++;routeCache.set(forwardKey,result);return result;
+}
+
+// Keep the continuous Gyeongbu running track, including the exact source joins
+// at Sintanjin and north of Daejeon. Station cuts split only an identified edge.
+const gyeongbuTrack=latest.tracks[146],sintanjinApproach=latest.tracks[138],daejeonApproach=latest.tracks[139];
+const sameVertex=(a,b)=>a[0]===b[0]&&a[1]===b[1];
+if(!sameVertex(sintanjinApproach[14],gyeongbuTrack[0])||!sameVertex(sintanjinApproach[0],daejeonApproach[0]))throw Error('경부선 원본 조각의 접점이 다릅니다.');
+function cutAtStation(name,[a,b],[c,d]){
+ const mercator=lat=>Math.asinh(Math.tan(lat*Math.PI/180))*180/Math.PI;
+ const station=coordinate(name),startY=mercator(b),dx=c-a,dy=mercator(d)-startY;
+ const fraction=((station.lon-a)*dx+(mercator(station.lat)-startY)*dy)/(dx**2+dy**2);
+ if(fraction<=0||fraction>=1)throw Error(`${name} 정차 위치가 확인된 경부선 조각을 벗어났습니다.`);
+ return [a+fraction*dx,Math.atan(Math.sinh((startY+fraction*dy)*Math.PI/180))*180/Math.PI];
+}
+const munuiAnchor=cutAtStation('문의',gyeongbuTrack[9],gyeongbuTrack[10]);
+const hoedeokAnchor=cutAtStation('회덕',daejeonApproach[1],daejeonApproach[2]);
+const sourceTrackOverrides=[
+ {from:'상당',to:'문의',geometry:[...gyeongbuTrack.slice(10,17).reverse(),munuiAnchor]},
+ {from:'문의',to:'신탄진',geometry:[munuiAnchor,...gyeongbuTrack.slice(0,10).reverse()]},
+ {from:'신탄진',to:'회덕',geometry:[...sintanjinApproach.slice(0,15).reverse(),hoedeokAnchor]},
+ {from:'회덕',to:'대전',geometry:[hoedeokAnchor,...daejeonApproach.slice(2,24)]}
+];
+for(const override of sourceTrackOverrides)overrideByPair.set(`gyeongbu:0\0${override.from}\0${override.to}`,{
+ ...override,verificationMethod:'game-save-contiguous-track-slice',source:'동일 저장 파일 원본 tracks 146·138·139의 경부선 본선',preserveEndpoints:true
+});
+
+// Restore omitted vertices only between two points already present in the
+// representative path and in exactly one distinct continuous source slice.
+const occurrences=new Map(),vertexKey=point=>point.join(',');
+for(const [pathId,track] of latest.tracks.entries())for(const [index,point] of track.entries()){
+ const key=vertexKey(point);
+ if(!occurrences.has(key))occurrences.set(key,[]);
+ occurrences.get(key).push({pathId,index});
+}
+let restoredRepresentativeSegments=0;
+function restoreRepresentativeVertices(points){
+ const result=[points[0]];
+ let restored=false;
+ for(let index=1;index<points.length;index++){
+  const first=points[index-1],last=points[index],candidates=new Map();
+  for(const start of occurrences.get(vertexKey(first))||[])for(const end of occurrences.get(vertexKey(last))||[]){
+   if(start.pathId!==end.pathId||start.index===end.index)continue;
+   const slice=latest.tracks[start.pathId].slice(Math.min(start.index,end.index),Math.max(start.index,end.index)+1);
+   if(start.index>end.index)slice.reverse();
+   const distinct=slice.filter((point,i)=>i===0||!sameVertex(slice[i-1],point));
+   if(new Set(distinct.map(vertexKey)).size!==distinct.length)continue;
+   candidates.set(JSON.stringify(distinct),distinct);
+  }
+  const unique=candidates.size===1?candidates.values().next().value:null;
+  if(unique?.length>2){
+   const length=unique.slice(1).reduce((sum,[lon,lat],index)=>sum+distance({lon,lat},{lon:unique[index][0],lat:unique[index][1]}),0);
+   const direct=distance({lon:first[0],lat:first[1]},{lon:last[0],lat:last[1]});
+   if(length<=direct*1.5){result.push(...unique.slice(1));restored=true;continue;}
+  }
+  result.push(last);
+ }
+ if(restored)restoredRepresentativeSegments++;
+ return result;
 }
 
 const mergeDisplay=(parts)=>{const merged=[];for(const part of parts){if(!part?.length)continue;merged.push(...(merged.length&&merged.at(-1)[0]===part[0][0]&&merged.at(-1)[1]===part[0][1]?part.slice(1):part));}return merged;};
@@ -53,7 +109,7 @@ for(const [key,line] of Object.entries(lines))for(const [routeIndex,route] of (l
  const id=`${key}:${routeIndex}`,omitted=omittedByRoute.get(id)||new Set(),originalStations=(route.stations||[]).map((station,originalIndex)=>{const coord=coordinate(station.n);if(!coord)throw new Error(`${line.name}: ${station.n}의 실제 좌표를 찾지 못했습니다.`);return {name:station.n,...coord,originalIndex};}),stations=originalStations.filter(station=>!omitted.has(station.name));
  if(stations.length<2)continue;const baseline=displayById.get(id);if(!baseline||baseline.length!==originalStations.length-1)throw new Error(`${id}: 정상 표시 기준 선형이 없습니다.`);const segments=[],segmentSources=[],segmentTopologyLinks=[],displaySegments=[],routeSegments=[],segmentVerification=[];
  for(let i=1;i<stations.length;i++){const blocked=blockedRepresentativePairs.has(variantKey(stations[i-1].name,stations[i].name)),match=blocked?null:verifiedTrackRoute(stations[i-1],stations[i]);if(!match){segments.push(null);segmentSources.push([]);segmentTopologyLinks.push([]);unverifiedSegments++;continue;}segments.push(match.geometry.map(point=>[+point.lon.toFixed(6),+point.lat.toFixed(6)]));segmentSources.push(match.sourcePaths);segmentTopologyLinks.push(match.topologyLinkIds);verifiedSegments++;}
- for(let index=0;index<stations.length-1;index++){const from=stations[index],to=stations[index+1],override=overrideByPair.get(`${id}\0${from.name}\0${to.name}`),fallback=mergeDisplay(baseline.slice(from.originalIndex,to.originalIndex));displaySegments.push(override?.geometry||fallback);routeSegments.push(override?.geometry||null);segmentVerification.push(override?{verificationMethod:override.verificationMethod,source:override.source,sourceVersion:overrides.source.sha256,parserGapMaxMeters:override.parserGapMaxMeters||0}:null);}
+ for(let index=0;index<stations.length-1;index++){const from=stations[index],to=stations[index+1],override=overrideByPair.get(`${id}\0${from.name}\0${to.name}`),fallback=mergeDisplay(baseline.slice(from.originalIndex,to.originalIndex));displaySegments.push(override?.geometry||(!segments[index]&&fallback.length>1?restoreRepresentativeVertices(fallback):fallback));routeSegments.push(override?.geometry||null);segmentVerification.push(override?{verificationMethod:override.verificationMethod,source:override.source,sourceVersion:overrides.source.sha256,parserGapMaxMeters:override.parserGapMaxMeters||0,...(override.preserveEndpoints?{preserveEndpoints:true}:{})}:null);}
  const representativeKinds=segments.map((segment,index)=>{if(routeSegments[index])return 'route-confirmed';const from=stations[index].name,to=stations[index+1].name,depot=/차량기지|차량사업소|기지/.test(`${from} ${to}`);return segment?'exact':!depot&&!blockedRepresentativePairs.has(variantKey(from,to))?'representative':'unavailable';});
  routes.push({id,line:line.name,name:route.name||line.name,color:route.color||line.color||'#64748b',north:key==='north',stations:stations.map(({originalIndex,...station})=>station),displaySegments,routeSegments,segments,representativeKinds,segmentVerification,segmentSources,segmentTopologyLinks,unverifiedSegments:segments.map((segment,index)=>segment?null:index).filter(index=>index!==null)});
 }
@@ -66,6 +122,6 @@ const recoveredDisplayTracks=overrides.recoveredDisplayTracks||[],incompleteAppr
 for(const record of [...recoveredDisplayTracks,...incompleteApproaches,...partialRouteVariants]){
  if(record.sourceVersion!==sourceVersion)throw Error('지도 복구 자료가 현재 저장 파일과 일치하지 않습니다.');
 }
-const payload={partialRouteVariants,recoveredDisplayTracks,incompleteApproaches,routeVariants,bypassSegments,passThroughVariants,unconfirmedRouteSegments:overrides.unconfirmedRouteSegments||[],sharedRailMetroLines:overrides.sharedRailMetroLines||[],topologyLinks,source:{kind:'nimby-map-lines-exact-topology',mainlineOnly:true,detail:'exact-topology-with-explicit-same-save-recovery-links',sourceVersion,lineCount:Object.keys(lines).length,routeCount:routes.length,stationCount,edgeCount,displaySegments:routes.reduce((sum,route)=>sum+route.displaySegments.length,0),verifiedSegments,unverifiedSegments,routeConfirmedSegments,representativeSegments,unavailableRepresentativeSegments,verifiedTopologyLinkCount:topologyLinks.length,verifiedBypassCount:bypassSegments.length,passThroughVariantCount:passThroughVariants.length,simplifyToleranceMeters:25,syntheticEdgeCount:0},sourceGeometry:{featureIndex:0,pathIds},routeAnalysisSource:routeAnalysis.source.sha256,routeOverrideSource:overrides.source,routes};
+const payload={partialRouteVariants,recoveredDisplayTracks,incompleteApproaches,routeVariants,bypassSegments,passThroughVariants,unconfirmedRouteSegments:overrides.unconfirmedRouteSegments||[],sharedRailMetroLines:overrides.sharedRailMetroLines||[],topologyLinks,source:{kind:'nimby-map-lines-exact-topology',mainlineOnly:true,detail:'exact-topology-with-explicit-same-save-recovery-links',sourceVersion,lineCount:Object.keys(lines).length,routeCount:routes.length,stationCount,edgeCount,displaySegments:routes.reduce((sum,route)=>sum+route.displaySegments.length,0),verifiedSegments,unverifiedSegments,routeConfirmedSegments,representativeSegments,unavailableRepresentativeSegments,verifiedTopologyLinkCount:topologyLinks.length,verifiedBypassCount:bypassSegments.length,passThroughVariantCount:passThroughVariants.length,simplifyToleranceMeters:0,restoredRepresentativeSegments,syntheticEdgeCount:0},sourceGeometry:{featureIndex:0,pathIds},routeAnalysisSource:routeAnalysis.source.sha256,routeOverrideSource:overrides.source,routes};
 fs.writeFileSync(path.join(root,'data/nimbi_mainline_map.js'),`/* Generated from MAP_LINES, save-file track refs and route-confirmed raw track shapes. No proximity or synthetic edges. METRO_LINES is excluded from route selection. */\nwindow.NIMBI_MAINLINE_MAP=Object.freeze(${JSON.stringify(payload)});\n`);
 console.log(`일반철도 노선도 생성: ${verifiedSegments}개 검증 구간, ${unverifiedSegments}개 미확인 구간, 합성 연결 0개`);console.log(diagnostics);

@@ -17,7 +17,7 @@ test('route overrides use the same unmodified game snapshot',()=>{
  assert.equal(map.routeOverrideSource.sha256,latest.source.sha256);
  assert.equal(latest.tracks.length,12980);
  assert.equal(overrides.segments.length,28);
- assert.equal(map.source.routeConfirmedSegments,28);
+ assert.equal(map.source.routeConfirmedSegments,32);
  assert.equal(map.source.verifiedSegments,176);
  assert.equal(map.source.verifiedTopologyLinkCount,8);
  assert.equal(map.source.verifiedBypassCount,2);
@@ -192,4 +192,39 @@ test('Sejong and Suncheon approaches preserve the source branches and unverified
  assert.equal(suncheon.line,'전라선');
  assert.equal(suncheon.preserveEndpoints,true);
  assert.deepEqual(Array.from(suncheon.geometry,p=>Array.from(p)),[...latest.tracks[764].slice(1,10).reverse(),latest.tracks[762][1]].map(p=>Array.from(p)));
+});
+
+test('Gyeongbu trains use consecutive raw track 146 vertices through Munui',()=>{
+ const approach=segment('gyeongbu:0','상당','문의');
+ const departure=segment('gyeongbu:0','문의','신탄진');
+ const source=latest.tracks[146];
+ assert.deepEqual(approach.geometry.slice(0,-1),source.slice(10,17).reverse());
+ assert.deepEqual(departure.geometry.slice(1),source.slice(0,10).reverse());
+ const [x,y]=approach.geometry.at(-1),[a,b]=source[9],[c,d]=source[10];
+ assert.deepEqual(approach.geometry.at(-1),departure.geometry[0]);
+ assert.ok(y>b&&y<d);
+ const mercator=lat=>Math.asinh(Math.tan(lat*Math.PI/180));
+ assert.ok(Math.abs((x-a)*(mercator(d)-mercator(b))-(mercator(y)-mercator(b))*(c-a))<1e-12);
+ assert.equal(map.source.simplifyToleranceMeters,0);
+});
+
+test('raw Gyeongbu joins continue through Sintanjin and Hoedeok',()=>{
+ const south=segment('gyeongbu:0','문의','신탄진').geometry;
+ const junction=segment('gyeongbu:0','신탄진','회덕').geometry;
+ const daejeon=segment('gyeongbu:0','회덕','대전').geometry;
+ assert.deepEqual(south.at(-1),junction[0]);
+ assert.deepEqual(junction.at(-1),daejeon[0]);
+ assert.deepEqual(junction.slice(0,-1),latest.tracks[138].slice(0,15).reverse());
+ assert.deepEqual(daejeon.slice(1),latest.tracks[139].slice(2,24));
+});
+
+test('all generated exact segments use consecutive raw or documented recovery edges',()=>{
+ const ordered=(a,b)=>[a.join(','),b.join(',')].sort().join('|');
+ const supported=new Set([...latest.tracks,...map.topologyLinks.map(link=>link.geometry)]
+  .flatMap(path=>path.slice(1).map((point,index)=>ordered(path[index],point))));
+ for(const route of map.routes)for(const geometry of route.segments){
+  if(!geometry)continue;
+  assert.ok(geometry.slice(1).every((point,index)=>supported.has(ordered(geometry[index],point))),route.id);
+ }
+ assert.equal(map.source.restoredRepresentativeSegments,129);
 });
