@@ -50,11 +50,15 @@ function verifiedTrackRoute(from,to){
 const gyeongbuTrack=latest.tracks[146],sintanjinApproach=latest.tracks[138],daejeonApproach=latest.tracks[139];
 const sameVertex=(a,b)=>a[0]===b[0]&&a[1]===b[1];
 if(!sameVertex(sintanjinApproach[14],gyeongbuTrack[0])||!sameVertex(sintanjinApproach[0],daejeonApproach[0]))throw Error('경부선 원본 조각의 접점이 다릅니다.');
-function cutAtStation(name,[a,b],[c,d]){
+function cutAtStation(name,a,b){
+ const {lon,lat}=coordinate(name);
+ return cutAtStationOnSegment([lon,lat],a,b);
+}
+function cutAtStationOnSegment([lon,lat],[a,b],[c,d]){
  const mercator=lat=>Math.asinh(Math.tan(lat*Math.PI/180))*180/Math.PI;
- const station=coordinate(name),startY=mercator(b),dx=c-a,dy=mercator(d)-startY;
- const fraction=((station.lon-a)*dx+(mercator(station.lat)-startY)*dy)/(dx**2+dy**2);
- if(fraction<=0||fraction>=1)throw Error(`${name} 정차 위치가 확인된 경부선 조각을 벗어났습니다.`);
+ const startY=mercator(b),dx=c-a,dy=mercator(d)-startY;
+ const fraction=((lon-a)*dx+(mercator(lat)-startY)*dy)/(dx**2+dy**2);
+ if(fraction<=0||fraction>=1)throw Error(`투영 위치가 확인된 원본 선로 조각을 벗어났습니다.`);
  return [a+fraction*dx,Math.atan(Math.sinh((startY+fraction*dy)*Math.PI/180))*180/Math.PI];
 }
 const munuiAnchor=cutAtStation('문의',gyeongbuTrack[9],gyeongbuTrack[10]);
@@ -123,7 +127,20 @@ const usedPaths=[...new Set(routes.flatMap(route=>route.segmentSources.flat()))]
 const representativeSegments=routes.reduce((sum,route)=>sum+route.representativeKinds.filter(kind=>kind==='representative').length,0),routeConfirmedSegments=routes.reduce((sum,route)=>sum+route.representativeKinds.filter(kind=>kind==='route-confirmed').length,0),unavailableRepresentativeSegments=routes.reduce((sum,route)=>sum+route.representativeKinds.filter(kind=>kind==='unavailable').length,0);
 const routeVariants=(overrides.routeVariants||[]).map(item=>({...item,sourceVersion:item.sourceVersion||overrides.source.sha256}));
 const bypassSegments=(overrides.bypassSegments||[]).map(item=>({...item,sourceVersion:item.sourceVersion||overrides.source.sha256})),passThroughVariants=(overrides.passThroughVariants||[]).map(item=>({...item,sourceVersion:item.sourceVersion||overrides.source.sha256}));
-const recoveredDisplayTracks=overrides.recoveredDisplayTracks||[],incompleteApproaches=overrides.incompleteApproaches||[],partialRouteVariants=overrides.partialRouteVariants||[];
+// The old representative route turns west toward Chunyang at the Gyeongjeon
+// join, then doubles back. Use the Boseong approach and eastbound mainline
+// from the same save, keeping the unevidenced change of track separate.
+const boseongTrack=latest.tracks[1566],joseongTrack=latest.tracks[738];
+const boseongStart=cutAtStation('보성',boseongTrack[1],boseongTrack[2]);
+const joinIndex=joseongTrack.findIndex(point=>sameVertex(point,[127.180558,34.810176]));
+if(joinIndex<0||!sameVertex(joseongTrack[joinIndex+2],[127.254252,34.810111]))throw Error('조성 경전선 원본 조각이 변경됐습니다.');
+const boseongEnd=boseongTrack.at(-1);
+const join=cutAtStationOnSegment(boseongEnd,joseongTrack[joinIndex],joseongTrack[joinIndex+1]);
+const boseongJoseong={id:'boseong-joseong-eastbound-mainline',line:'경전선',from:'보성',to:'조성',
+ geometryParts:[[boseongStart,...boseongTrack.slice(2,-1)],[join,...joseongTrack.slice(joinIndex+1,joinIndex+3)]],
+ sourceVersion,allowPositionOnEitherSide:true,originalTrackIds:['current:1566','current:738'],
+ source:'동일 저장 파일 원본 1566 보성 동쪽 선로와 738 조성 방향 본선. 접속점 위상 미확인'};
+const recoveredDisplayTracks=overrides.recoveredDisplayTracks||[],incompleteApproaches=overrides.incompleteApproaches||[],partialRouteVariants=[...(overrides.partialRouteVariants||[]),boseongJoseong];
 for(const record of [...recoveredDisplayTracks,...incompleteApproaches,...partialRouteVariants]){
  if(record.sourceVersion!==sourceVersion)throw Error('지도 복구 자료가 현재 저장 파일과 일치하지 않습니다.');
 }

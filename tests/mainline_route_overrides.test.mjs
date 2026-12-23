@@ -228,3 +228,12 @@ test('all generated exact segments use consecutive raw or documented recovery ed
  }
  assert.equal(map.source.restoredRepresentativeSegments,129);
 });
+
+test('Boseong to Joseong follows the eastbound source without doubling back through the fork',()=>{
+ const {geometryParts:[west,east]}=map.partialRouteVariants.find(item=>item.id==='boseong-joseong-eastbound-mainline');
+ assert.deepEqual(west.slice(1),latest.tracks[1566].slice(2,-1));
+ assert.deepEqual(Array.from(east.slice(1),point=>Array.from(point)),[[127.208758,34.807375],[127.254252,34.810111]]);
+ for(const part of [west,east]){
+  assert.ok(part.every((point,i)=>!i||point[0]>part[i-1][0]));
+ }
+});
