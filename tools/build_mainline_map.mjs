@@ -73,6 +73,17 @@ const documentedSourceSlices=new Map(sourceTrackOverrides.map(override=>[`gyeong
  ...override,verificationMethod:'game-save-contiguous-track-slice',source:'동일 저장 파일 원본 tracks 146·138·139의 경부선 본선',preserveEndpoints:true
 }]));
 
+// Sadeung's mainline reaches Gohyeon via the shared original vertex.
+const sadeungTrack=latest.tracks[11694],gohyeonTrack=latest.tracks[11698];
+const gohyeonJoin=sadeungTrack.findIndex(point=>sameVertex(point,gohyeonTrack[0]));
+if(gohyeonJoin<18||!sameVertex(sadeungTrack[17],[128.483887,34.887101]))throw Error('사등–고현 원본 조각의 접점이 다릅니다.');
+const gohyeonAnchor=cutAtStation('고현',gohyeonTrack[2],gohyeonTrack[3]);
+documentedSourceSlices.set('nambunaelyuk:0\0사등\0고현',{
+ geometry:[...sadeungTrack.slice(17,gohyeonJoin+1),gohyeonTrack[1],gohyeonAnchor],
+ sourcePaths:[11694,11698],verificationMethod:'game-save-contiguous-track-slice',
+ source:'동일 저장 파일 원본 tracks 11694·11698의 사등–고현 본선',preserveEndpoints:true
+});
+
 // Restore omitted vertices only between two points already present in the
 // representative path and in exactly one distinct continuous source slice.
 const occurrences=new Map(),vertexKey=point=>point.join(',');
@@ -115,7 +126,7 @@ for(const [key,line] of Object.entries(lines))for(const [routeIndex,route] of (l
  for(let i=1;i<stations.length;i++){
   const slice=documentedSourceSlices.get(`${id}\0${stations[i-1].name}\0${stations[i].name}`);
   if(slice){
-   segments.push(slice.geometry);segmentSources.push([slice.sourcePath]);segmentTopologyLinks.push([]);verifiedSegments++;continue;
+   segments.push(slice.geometry);segmentSources.push(slice.sourcePaths||[slice.sourcePath]);segmentTopologyLinks.push([]);verifiedSegments++;continue;
   }
   const blocked=blockedRepresentativePairs.has(variantKey(stations[i-1].name,stations[i].name)),match=blocked?null:verifiedTrackRoute(stations[i-1],stations[i]);if(!match){segments.push(null);segmentSources.push([]);segmentTopologyLinks.push([]);unverifiedSegments++;continue;}segments.push(match.geometry.map(point=>[+point.lon.toFixed(6),+point.lat.toFixed(6)]));segmentSources.push(match.sourcePaths);segmentTopologyLinks.push(match.topologyLinkIds);verifiedSegments++;}
  for(let index=0;index<stations.length-1;index++){const from=stations[index],to=stations[index+1],key=`${id}\0${from.name}\0${to.name}`,override=overrideByPair.get(key),slice=documentedSourceSlices.get(key),verification=override||slice,fallback=mergeDisplay(baseline.slice(from.originalIndex,to.originalIndex));displaySegments.push(verification?.geometry||(!segments[index]&&fallback.length>1?restoreRepresentativeVertices(fallback):fallback));routeSegments.push(override?.geometry||null);segmentVerification.push(verification?{verificationMethod:verification.verificationMethod,source:verification.source,sourceVersion:overrides.source.sha256,parserGapMaxMeters:verification.parserGapMaxMeters||0,...(verification.preserveEndpoints?{preserveEndpoints:true}:{})}:null);}

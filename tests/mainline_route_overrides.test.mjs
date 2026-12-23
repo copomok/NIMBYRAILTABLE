@@ -18,7 +18,7 @@ test('route overrides use the same unmodified game snapshot',()=>{
  assert.equal(latest.tracks.length,12980);
  assert.equal(overrides.segments.length,28);
  assert.equal(map.source.routeConfirmedSegments,28);
- assert.equal(map.source.verifiedSegments,180);
+ assert.equal(map.source.verifiedSegments,181);
  assert.equal(map.source.verifiedTopologyLinkCount,8);
  assert.equal(map.source.verifiedBypassCount,2);
  assert.equal(map.source.passThroughVariantCount,1);
@@ -226,7 +226,7 @@ test('all generated exact segments use consecutive raw or documented recovery ed
   if(!geometry||route.segmentVerification[index]?.verificationMethod==='game-save-contiguous-track-slice')continue;
   assert.ok(geometry.slice(1).every((point,index)=>supported.has(ordered(geometry[index],point))),route.id);
  }
- assert.equal(map.source.restoredRepresentativeSegments,129);
+ assert.equal(map.source.restoredRepresentativeSegments,128);
 });
 
 test('Boseong to Joseong follows the eastbound source without doubling back through the fork',()=>{
@@ -236,4 +236,12 @@ test('Boseong to Joseong follows the eastbound source without doubling back thro
  for(const part of [west,east]){
   assert.ok(part.every((point,i)=>!i||point[0]>part[i-1][0]));
  }
+});
+
+test('Sadeung to Gohyeon joins the source tracks and stops before the old turnaround',()=>{
+ const {item,index,geometry}=segment('nambunaelyuk:0','사등','고현');
+ assert.deepEqual(Array.from(item.segmentSources[index]),[11694,11698]);
+ assert.ok(hasPoint(geometry,[128.624426,34.891888]));
+ assert.ok(geometry.every((point,i)=>!i||point[0]>geometry[i-1][0]));
+ assert.ok(geometry.at(-1)[0]<128.628132);
 });
