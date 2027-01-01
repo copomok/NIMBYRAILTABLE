@@ -3,17 +3,18 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import {test} from 'node:test';
 const html=fs.readFileSync('index.html','utf8');
-function load(revision){
+function load(revision,followup=true){
   const c=vm.createContext({console,setInterval:()=>{}});c.window=c;
   for(const [,file] of html.matchAll(/<script[^>]+src="(data\/[\w.-]+\.js)/g)){
-    if(file==='data/nimbi_metro_20270101_update.js'&&!revision)continue;
+    if(['data/nimbi_metro_20270101_update.js','data/nimbi_metro_20270101_followup.js'].includes(file)&&!revision)continue;
+    if(file==='data/nimbi_metro_20270101_followup.js'&&!followup)continue;
     vm.runInContext(fs.readFileSync(file,'utf8'),c,{filename:file});
     if(file==='data/nimbi_incident_plan.js')break;
   }
   return {c,...vm.runInContext('({lines:METRO_LINES,sched:METRO_SCHED,geo:METRO_GEO,stations:STATION_DB,platforms:PLATFORM_DB,dirs:METRO_PLATFORM_DIRECTIONS.lines,revision:globalThis.NIMBI_METRO_JANUARY_REVISION})',c)};
 }
 const baseline=load(false),data=load(true),r=data.revision;
-const expected={교하선:[26,141],충청선:[23,104],청주선:[15,134],노원선:[34,101],동부선:[24,162],서산선:[35,92],강남선:[27,171],남북선:[26,168],인천종단선:[26,200]};
+const expected={교하선:[26,141],충청선:[23,108],청주선:[15,134],노원선:[34,101],동부선:[24,162],서산선:[35,92],강남선:[27,171],남북선:[26,168],인천종단선:[26,200]};
 const names=Object.keys(r.lines);
 const val=v=>JSON.parse(JSON.stringify(v));
 const line=name=>data.lines.find(l=>l.name===name);
@@ -118,9 +119,11 @@ test('embedded mainline-only RailLink can safely skip the metro overlay',()=>{
   const boot=fs.readFileSync('raillink/boot.js','utf8'),shell=fs.readFileSync('raillink/index.html','utf8'),sw=fs.readFileSync('raillink/sw.js','utf8');
   const excluded=JSON.parse(boot.match(/const excluded=new Set\((\[[^\n]+\])\);/)[1]);
   assert.ok(excluded.includes('data/nimbi_metro_20270101_update.js'));
+  assert.ok(excluded.includes('data/nimbi_metro_20270101_followup.js'));
+  assert.doesNotThrow(()=>vm.runInContext(fs.readFileSync('data/nimbi_metro_20270101_followup.js','utf8'),isolated));
   assert.ok(excluded.includes('data/nimbi_current_geo_map.js'));
-  assert.match(shell,/boot\.js\?v=2027010102/);assert.match(sw,/boot\.js\?v=2027010102/);
-  assert.match(sw,/CACHE='raillink-2027010102'/);
+  assert.match(shell,/boot\.js\?v=2027010106/);assert.match(sw,/boot\.js\?v=2027010106/);
+  assert.match(sw,/CACHE='raillink-2027010106'/);
 });
 
 test('scheduled schematic continuity is independent of geographic proof',()=>{
@@ -130,7 +133,7 @@ test('scheduled schematic continuity is independent of geographic proof',()=>{
   const manifest=data.c.NIMBI_CURRENT_METRO_GEOMETRY;
   assert.equal(manifest.strictFamilies.length,7);
   const from={x:1,y:2},to={x:100,y:70},pendingPairs=new Set();let pendingDirections=0;
-  assert.equal(manifest.segments.length,138);assert.equal(manifest.pending.length,2);
+  assert.equal(manifest.segments.length,140);assert.equal(manifest.pending.length,0);
   for(const name of manifest.strictFamilies){
     const sched=data.sched[name],seen=new Set();
     for(const trip of sched.t)for(let i=0;i+3<trip.length;i+=3){
@@ -145,7 +148,7 @@ test('scheduled schematic continuity is independent of geographic proof',()=>{
       const mid=data.c.tracePoint(projected,.5);assert.ok(Number.isFinite(mid.x)&&Number.isFinite(mid.y),name+' '+key);
     }
   }
-  assert.equal(pendingDirections,2);assert.equal(pendingPairs.size,1);
+  assert.equal(pendingDirections,0);assert.equal(pendingPairs.size,0);
   assert.match(html,/운행 노선도\(위치 개략 표시\)/);
   assert.doesNotMatch(js,/map-pending-geometry|_metroMapDirectionPending|위치 미표시/);
   assert.match(js,/isBranch&&!verified\?'stroke-dasharray=/);
@@ -197,7 +200,7 @@ test('충청선 schematic uses actual main and branch stop sequences for movemen
 test('recovered multi-feature traces cover all source spans with exact reciprocal-cell joins and separate route variants',()=>{
   const manifest=data.c.NIMBI_CURRENT_METRO_GEOMETRY,source=data.c.NIMBI_CURRENT_GEO_MAP;
   const recovered=manifest.segments.filter(s=>Array.isArray(s.sourceSpans));
-  assert.equal(recovered.length,20);
+  assert.equal(recovered.length,22);
   const cell=p=>p.map(n=>Math.round(n*1e6));
   const dist=(p,a,b)=>{
     const k=Math.cos(p[1]*Math.PI/180),dx=(b[0]-a[0])*k,dy=b[1]-a[1],px=(p[0]-a[0])*k,py=p[1]-a[1];
@@ -250,4 +253,68 @@ test('recovered multi-feature traces cover all source spans with exact reciproca
     assert.equal(pair[0].a,pair[1].b);assert.equal(pair[0].b,pair[1].a);
   }
   assert.ok(variants[0].sourcePathIds.join(',')!==variants.find(s=>s.lineId!==variants[0].lineId).sourcePathIds.join(','));
+});
+
+test('충청-only followup preserves every unrelated active timetable, route, station and platform value',()=>{
+  const prior=load(true,false),source=r.sourceOverrides['충청선'];
+  assert.equal(source.sha256,'f6b3585fa1a8791633280cd29a04cf6b1663d53f33fab16c422fa67a1f2ca9e3');
+  arrEqual(r.source,prior.revision.source);
+  assert.equal(data.c.NIMBI_CURRENT_METRO_GEOMETRY.source.timetableOverrides['충청선'],source.sha256);
+  assert.equal(data.sched.충청선.t.length,108);
+  arrEqual(data.sched.충청선.s,prior.sched.충청선.s);
+  arrEqual(r.lines.충청선.summary.map(s=>s.counts[0]),[54,46,8]);
+  for(const [name,s]of Object.entries(prior.sched))if(name!=='충청선')arrEqual(data.sched[name],s);
+  arrEqual(data.geo,prior.geo);arrEqual(data.stations,prior.stations);arrEqual(data.platforms,prior.platforms);arrEqual(data.dirs,prior.dirs);arrEqual(r.lineRouteIds,prior.revision.lineRouteIds);
+  for(const l of prior.lines){
+    const cur=data.lines.find(x=>x.id===l.id);
+    if(l.name==='충청선'){const {first,last,...other}=l,{first:f,last:z,...current}=cur;arrEqual(current,other);}
+    else arrEqual(cur,l);
+  }
+});
+
+test('경춘 display-only draft has exact source identities and no passenger schedules or route service',()=>{
+  const list=data.c.NIMBI_METRO_DRAFT_LINES;assert.equal(list.length,1);
+  const draft=list[0],g=data.c.NIMBI_CURRENT_GEO_MAP,proof=data.c.NIMBI_METRO_DRAFT_GEOMETRY;
+  assert.equal(draft.name,'경춘선');assert.equal(draft.active,false);assert.equal(draft.assignedTrains,0);assert.equal(draft.runs,0);assert.equal(draft.sourceLineId,'1125899930435585');
+  assert.equal(draft.stations.length,19);assert.equal(draft.stationNames.length,19);
+  assert.equal(draft.rawStationIds.length,35);
+  const route=g.lines.find(x=>x.id===draft.sourceLineId);
+  arrEqual(draft.rawStationIds,route.stations.map(s=>String(s.id)));
+  arrEqual(draft.stationIds,route.stations.slice(0,19).map(s=>String(s.id)));
+  draft.stationIds.forEach((id,i)=>{const p=g.stations.find(s=>String(s.id)===id);assert.ok(p);assert.ok(Math.abs(p.lon-draft.geo[i][0])<=1.5e-6&&Math.abs(p.lat-draft.geo[i][1])<=1.5e-6);assert.ok(draft.xy[i]?.every(Number.isFinite));});
+  assert.equal(draft.stationNames[0],'청량리');assert.equal(draft.stationNames.at(-1),'사농');
+  for(const n of ['청평','가평','신동'])assert.ok(draft.stations.includes(n+'(경춘)'));
+  assert.equal(data.sched.경춘선,undefined);assert.ok(!data.lines.some(l=>l.name===draft.name));assert.equal(data.dirs.경춘선,undefined);
+  assert.equal(proof.segments.length,18);assert.equal(proof.source.timetableSha256,draft.source.sha256);
+  assert.equal(proof.source.stationJoinDiscrepancyMetres,0);
+  arrEqual(proof.source.wholeSourceSpine,[3716,10387,3067,5087]);
+  let previous=null;const used=new Set();
+  const distance=(p,a,b)=>{const k=Math.cos(p[1]*Math.PI/180),dx=(b[0]-a[0])*k,dy=b[1]-a[1],px=(p[0]-a[0])*k,py=p[1]-a[1];const f=Math.max(0,Math.min(1,(px*dx+py*dy)/(dx*dx+dy*dy||1)));return Math.hypot(px-f*dx,py-f*dy)*111320;};
+  for(let i=0;i<18;i++){
+    const p=proof.segments.find(s=>s.a===draft.stationIds[i]&&s.b===draft.stationIds[i+1]);assert.ok(p);assert.equal(p.active,false);assert.ok(p.points.length>=2);assert.equal(p.lineId,draft.sourceLineId);
+    if(previous)arrEqual(previous.points.at(-1),p.points[0]);previous=p;
+    arrEqual(p.sourceSpans.map(s=>s.sourcePathId),p.sourcePathIds);assert.equal(p.sourceSpans[0].start,0);assert.equal(p.sourceSpans.at(-1).end,p.points.length-1);
+    for(let k=0;k<p.sourceSpans.length;k++){
+      const span=p.sourceSpans[k],track=g.tracks[span.sourcePathId];used.add(span.sourcePathId);assert.ok(track?.length>=2);
+      if(k){const prev=p.sourceSpans[k-1];assert.equal(prev.end,span.start);arrEqual(prev.exitCell,span.entryCell);}
+      for(let j=span.start+1;j<=span.end;j++){
+        const a=p.points[j-1],b=p.points[j];
+        // All source vertices and interpolated interior samples stay on the retained feature.
+        for(const t of [0,.5,1]){
+          const at=[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];let d=Infinity;
+          for(let m=1;m<track.length;m++)d=Math.min(d,distance(at,track[m-1],track[m]));
+          assert.ok(d<=1.2,'경춘 draft source feature deviation '+d);
+        }
+      }
+    }
+  }
+  arrEqual([...used],proof.source.wholeSourceSpine);
+  const js=fs.readFileSync('js/nimbi_rail.js','utf8');
+  const catalog=js.slice(js.indexOf('function _metroMapCatalog('),js.indexOf('function openDraftMapPopup('));
+  const mapLine=js.slice(js.indexOf('function _metroAsMapLine('),js.indexOf('// 권역 전체 전철 노선도',js.indexOf('function _metroAsMapLine(')));
+  vm.runInContext(catalog+'\n'+mapLine+'\nglobalThis.draftMapLine=_metroAsMapLine;globalThis.draftOnly=_metroDraftStationOnly;',data.c);
+  const shape=data.c.draftMapLine(draft.id);assert.equal(shape.name,'경춘선 (미운행)');assert.equal(shape.routes.length,1);assert.equal(shape.routes[0].draft,true);assert.equal(shape.routes[0].dash,true);assert.equal(shape.routes[0].stations.length,19);
+  assert.equal(data.c.draftOnly('별내'),true);assert.equal(data.c.draftOnly('청량리'),false);
+  assert.match(js,/r.draft&&_metroDraftStationOnly/);
+  assert.match(js,/배정 열차와 운행 시간표가 없습니다/);
 });

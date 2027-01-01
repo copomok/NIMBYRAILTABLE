@@ -186,9 +186,9 @@ test('공지 이미지 배포 버전이 CSS·데이터·서비스워커에 함�
   const serviceWorker = read('sw.js');
 
   assert.match(index, /nimbi_redesign\.css\?v=2026100703/);
-  assert.match(index, /nimbi_rail_notices\.js\?v=2027010105/);
+  assert.match(index, /nimbi_rail_notices\.js\?v=2027010106/);
   assert.match(index, /nimbi_rail\.css\?v=2026100703/);
-  assert.match(serviceWorker, /CACHE_NAME = 'nimbirail-2027010105'/);
+  assert.match(serviceWorker, /CACHE_NAME = 'nimbirail-2027010106'/);
 });
 
 test('전철 역명 변경 공지는 노선별 개명과 동명이역 해소 내용을 안내한다', () => {
@@ -296,5 +296,12 @@ test('1월 1일 2차 공지는 시간표 반영과 실제 선형 보류를 구�
   const c=vm.createContext({});vm.runInContext(read('data/nimbi_rail_notices.js')+'\nglobalThis.rows=NOTICES;',c);
   const n=c.rows.find(n=>n.title.includes('대개편 2차 반영'));assert.ok(n);
   assert.equal(n.cat,'route');
-  for(const s of ['1,273개','충청선','교하선','동부선','노원선','서산선','남북선','강남선','경춘선','배정 열차와 운행편이 없어','실제 선형 검증 중','1개 노선별 역간 구간','17개 노선별 역간 구간의 양방향 실제 선형','역간 연결을 정상적으로 표시','열차 위치도 시간표 기준으로 노선도를 따라 표시','지리 지도에서 해당 방향의 실제 선형과 이동 중인 열차 위치를 표시하지 않습니다'])assert.ok(n.body.includes(s),s);
+  for(const s of ['1,273개','충청선','교하선','동부선','노원선','서산선','남북선','강남선','경춘선','배정 열차와 운행편이 없어','실제 선형 검증 중','남은 지리 선형 미확인 구간은 없습니다','18개 노선별 역간 구간의 양방향 실제 선형','역간 연결을 정상적으로 표시','열차 위치도 시간표 기준으로 노선도를 따라 표시'])assert.ok(n.body.includes(s),s);
+});
+
+
+test('충청 추가 개정 공지는 운행 시간표와 미운행 경춘 표시를 구분한다',()=>{
+  const c=vm.createContext({});vm.runInContext(read('data/nimbi_rail_notices.js')+'\nglobalThis.rows=NOTICES;',c);
+  const n=c.rows.find(n=>n.title.includes('충청선 시간표 추가 개정'));assert.ok(n);
+  for(const word of ['108개','42개에서 46개','다른 8개','경춘선 청량리–사농 (미운행)','19개 역','배정 열차가 없으며','여객 경로 검색에는 포함하지 않습니다','구성–서청주'])assert.ok(n.body.includes(word),word);
 });

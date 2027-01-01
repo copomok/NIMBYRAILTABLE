@@ -3682,14 +3682,14 @@ let _mapStationListKeyHandler=null;
 function _mapStationListSource(){
   if(_appMode==='metro'&&typeof METRO_LINES!=='undefined'){
     let lines=[];
-    if(_metroMapId==='__pick__')lines=METRO_LINES.filter(line=>_metroPickSet.has(line.id));
-    else if(_metroMapId==='__all__')lines=METRO_LINES.filter(line=>line.region===_metroMapRegion);
-    else lines=METRO_LINES.filter(line=>line.id===_metroMapId);
-    return{title:lines.length===1?lines[0].name:`${_metroMapRegion||'전철'} 권역`,color:lines[0]?.color||'#388bfd',lines:lines.map(line=>({key:line.id,name:line.name,color:line.color,routes:(line.routes||[{stations:line.stations||[]}]).map(route=>({stations:route.stations||[]}))}))};
+    if(_metroMapId==='__pick__')lines=_metroMapCatalog().filter(line=>_metroPickSet.has(line.id));
+    else if(_metroMapId==='__all__')lines=_metroMapCatalog().filter(line=>line.region===_metroMapRegion);
+    else lines=_metroMapCatalog().filter(line=>line.id===_metroMapId);
+    return{title:lines.length===1?_metroMapLabel(lines[0]):`${_metroMapRegion||'전철'} 권역`,color:lines[0]?.color||'#388bfd',lines:lines.map(line=>({key:line.id,name:_metroMapLabel(line),color:line.color,routes:(line.routes||[{stations:line.stations||[]}]).map(route=>({stations:route.stations||[]}))}))};
   }
   const entries=_mapCurrentLine&&_mapCurrentLine!=='all'&&MAP_LINES[_mapCurrentLine]
     ?[[_mapCurrentLine,MAP_LINES[_mapCurrentLine]]]:Object.entries(MAP_LINES||{});
-  return{title:entries.length===1?entries[0][1].name:'전체 네트워크',color:entries[0]?.[1]?.color||'#388bfd',lines:entries.map(([key,line])=>({key,name:line.name,color:line.color,routes:(line.routes||[]).map(route=>({stations:(route.stations||[]).map(station=>typeof station==='string'?station:station.n)}))}))};
+  return{title:entries.length===1?entries[0][1].name:'전체 네트워크',color:entries[0]?.[1]?.color||'#388bfd',lines:entries.map(([key,line])=>({key,name:_metroMapLabel(line),color:line.color,routes:(line.routes||[]).map(route=>({stations:(route.stations||[]).map(station=>typeof station==='string'?station:station.n)}))}))};
 }
 
 function _mapStationGeo(name){return (typeof STATION_DB!=='undefined'&&(STATION_DB[name]||STATION_DB[name+'역']))||null;}
@@ -4778,9 +4778,9 @@ function renderMapTabForMode(){
     if(northBar)northBar.style.display='none';
     if(allBar)allBar.style.display='none';
     bar.style.display='';
-    const regions=[...new Set(METRO_LINES.map(l=>l.region))];
+    const regions=[...new Set(_metroMapCatalog().map(l=>l.region))];
     if(!_metroMapRegion)_metroMapRegion=regions[0];
-    const lines=METRO_LINES.filter(l=>l.region===_metroMapRegion);
+    const lines=_metroMapCatalog().filter(l=>l.region===_metroMapRegion);
     if(_metroMapId!=='__all__'&&_metroMapId!=='__pick__'&&(!_metroMapId||!lines.some(l=>l.id===_metroMapId)))_metroMapId=lines[0].id;
     _renderMetroBar(bar);
     showMapLine(_metroMapId==='__all__'?'metroall:'+_metroMapRegion:_metroMapId==='__pick__'?'metropick:':'metro:'+_metroMapId,null);
@@ -4844,18 +4844,35 @@ function _metroHeadway(o){
   const both=[peak,off].filter(Boolean).join(' · ');
   return both?`배차 ${both}`:'배차 정보 준비 중';
 }
+// Draft line metadata is used exclusively by map views. METRO_LINES/SCHED
+// remain the operational catalog and never include the unassigned service.
+function _metroMapCatalog(){
+  const active=typeof METRO_LINES==='undefined'?[]:METRO_LINES;
+  const drafts=(globalThis.NIMBI_METRO_DRAFT_LINES||[]).map(d=>({...d,from:d.stations[0],to:d.stations.at(-1),n:d.stations.length,routes:[{stations:d.stations,xy:d.xy,dash:true}]}));
+  return [...active,...drafts];
+}
+function _metroMapLabel(l){return l.active===false?l.name+' (미운행)':l.name;}
+function _metroDraftStationOnly(n){return (globalThis.NIMBI_METRO_DRAFT_LINES||[]).some(d=>d.stations.includes(n))&&!(typeof METRO_LINES!=='undefined'&&METRO_LINES.some(l=>l.stations.includes(n)));}
+function openDraftMapPopup(n){
+  _mapCurrentStn=null;
+  document.getElementById('map-popup-name').textContent=n;
+  document.getElementById('map-popup-sub').textContent='경춘선 · 미운행';
+  document.getElementById('map-popup-trains').textContent='노선 위치 안내용 역입니다. 배정 열차와 운행 시간표가 없습니다.';
+  const button=document.querySelector('#map-popup .btn.btn-primary');if(button){button.textContent='닫기';button.onclick=()=>closeMapPopup();}
+  document.getElementById('map-popup').style.display='block';document.getElementById('map-backdrop').style.display='block';
+}
 let _metroPickSet=new Set();
 let _metroPickQuery='';
 function _renderMetroBar(bar){
-  const regions=[...new Set(METRO_LINES.map(l=>l.region))];
-  const lines=METRO_LINES.filter(l=>l.region===_metroMapRegion);
+  const regions=[...new Set(_metroMapCatalog().map(l=>l.region))];
+  const lines=_metroMapCatalog().filter(l=>l.region===_metroMapRegion);
   const isAll=_metroMapId==='__all__';
   const isPick=_metroMapId==='__pick__';
-  const sel=(isAll||isPick)?null:METRO_LINES.find(l=>l.id===_metroMapId);
+  const sel=(isAll||isPick)?null:_metroMapCatalog().find(l=>l.id===_metroMapId);
   // 겹쳐보기: 노선이 매우 많아(수도권 39개) 가로 스크롤 칩은 부적합 →
   // 검색 + 권역별 그룹 그리드 패널로 전환. 전 권역을 한눈에, 스크롤로 지도 영역 보존.
   if(isPick){ _renderMetroPickPanel(bar,regions); return; }
-  const pickNames=[...METRO_LINES].filter(l=>_metroPickSet.has(l.id));
+  const pickNames=_metroMapCatalog().filter(l=>_metroPickSet.has(l.id));
   bar.innerHTML=`
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 6px">
       ${regions.map(r=>`<button class="metro-region-chip${_metroMapRegion===r?' on':''}" onclick="setMetroMapRegion('${r}')">${r}</button>`).join('')}
@@ -4864,29 +4881,28 @@ function _renderMetroBar(bar){
       <button class="metro-line-chip metro-all-chip${isAll?' on':''}" onclick="showMetroMap('__all__')">🗺️ 권역 전체</button>
       <button class="metro-line-chip metro-pick-chip" onclick="toggleMetroPickMode()">🔀 겹쳐보기${_metroPickSet.size?` <b>${_metroPickSet.size}</b>`:''}</button>
       <button class="metro-line-chip" onclick="openCurrentLineStationList()">역 목록</button>
-      ${lines.map(l=>`<button class="metro-line-chip${l.id===_metroMapId?' on':''}" style="--mc:${l.color}" onclick="showMetroMap('${l.id}')">${l.name}</button>`).join('')}
+      ${lines.map(l=>`<button class="metro-line-chip${l.id===_metroMapId?' on':''}" style="--mc:${l.color}" onclick="showMetroMap('${l.id}')">${_metroMapLabel(l)}</button>`).join('')}
     </div>
     ${isAll?`<div class="metro-map-info">
       <span style="font-weight:800">🗺️ ${_metroMapRegion} 권역 전체</span>
       <span>${lines.length}개 노선 통합 · 시·종착역만 표기</span>
       <span style="color:var(--text2)">노선 개별 보기는 위 칩에서 선택</span>
     </div>`:sel?`<div class="metro-map-info">
-      <span style="color:${sel.color};font-weight:800">🚇 ${sel.name}</span>
+      <span style="color:${sel.color};font-weight:800">🚇 ${_metroMapLabel(sel)}</span>
       <span>${sel.loop?sel.from+' 기점 순환':sel.from+' ↔ '+sel.to} · ${sel.n}개역</span>
-      <span>첫차 <b>${sel.first}</b> · 막차 <b>${sel.last}</b></span>
-      <span>${_metroHeadway(sel)}</span>
+      ${sel.active===false?'<span>배정 열차 없음 · 시간표 미편성</span>':`<span>첫차 <b>${sel.first}</b> · 막차 <b>${sel.last}</b></span><span>${_metroHeadway(sel)}</span>`}
     </div>`:''}`;
 }
 // 겹쳐보기 전용 선택 패널 — 검색 + 권역별 그룹, 전 노선 한 화면
 function _renderMetroPickPanel(bar,regions){
   const q=_metroPickQuery.trim();
-  const pickNames=[...METRO_LINES].filter(l=>_metroPickSet.has(l.id));
+  const pickNames=_metroMapCatalog().filter(l=>_metroPickSet.has(l.id));
   const groups=regions.map(r=>{
-    const ls=METRO_LINES.filter(l=>l.region===r);
+    const ls=_metroMapCatalog().filter(l=>l.region===r);
     const selN=ls.filter(l=>_metroPickSet.has(l.id)).length;
     const chips=ls.map(l=>{
       const on=_metroPickSet.has(l.id);
-      return `<button class="mpick-chip${on?' on':''}" data-nm="${l.name}" style="--mc:${l.color}" onclick="toggleMetroPick('${l.id}')">${on?'✓ ':''}${l.name}</button>`;
+      return `<button class="mpick-chip${on?' on':''}" data-nm="${l.name}" style="--mc:${l.color}" onclick="toggleMetroPick('${l.id}')">${on?'✓ ':''}${_metroMapLabel(l)}</button>`;
     }).join('');
     return `<div class="mpick-group" data-region="${r}"><div class="mpick-group-h">${r}<span>${selN}/${ls.length}</span></div><div class="mpick-grid">${chips}</div></div>`;
   }).join('');
@@ -4898,7 +4914,7 @@ function _renderMetroPickPanel(bar,regions){
         <button class="metro-pick-clear" onclick="toggleMetroPickMode()">겹쳐보기 종료</button>
       </span>
     </div>
-    ${_metroPickSet.size?`<div class="mpick-sel">${pickNames.map(l=>`<span style="color:${l.color}">● ${l.name}</span>`).join('')}</div>`:''}
+    ${_metroPickSet.size?`<div class="mpick-sel">${pickNames.map(l=>`<span style="color:${l.color}">● ${_metroMapLabel(l)}</span>`).join('')}</div>`:''}
     <input class="mpick-search" type="search" placeholder="🔍 노선 이름으로 검색" value="${q.replace(/"/g,'&quot;')}" oninput="_metroPickFilter(this.value)">
     <div class="mpick-scroll">${groups}</div>
     <div class="mpick-hint">여러 권역을 자유롭게 조합할 수 있어요 · 고른 노선끼리의 환승역·시종착역이 표시됩니다</div>`;
@@ -4931,7 +4947,7 @@ function toggleMetroPickMode(){
   const prev=_metroMapId;
   _metroMapId='__pick__'; _metroPickQuery='';
   // 처음 진입 시 방금 보던 개별 노선을 시드로 추가(빈 화면 방지)
-  if(!_metroPickSet.size&&prev&&prev!=='__all__'&&METRO_LINES.some(l=>l.id===prev))_metroPickSet.add(prev);
+  if(!_metroPickSet.size&&prev&&prev!=='__all__'&&_metroMapCatalog().some(l=>l.id===prev))_metroPickSet.add(prev);
   renderMapTabForMode();
 }
 function toggleMetroPick(id){
@@ -4956,15 +4972,15 @@ function _repaintPickBar(){
 // 좌표는 전부 위경도 투영값(동일 좌표계)이며, 지선은 별도 dash route
 function _metroAsMapLine(id){
   if(typeof METRO_LINES==='undefined')return null;
-  const l=METRO_LINES.find(x=>x.id===id);
+  const l=_metroMapCatalog().find(x=>x.id===id);
   if(!l)return null;
   const srcRoutes=l.routes||[{stations:l.stations,xy:l.xy}];
   let segSum=0,segN=0;
   srcRoutes.forEach(r=>{for(let i=1;i<r.xy.length;i++){segSum+=Math.hypot(r.xy[i][0]-r.xy[i-1][0],r.xy[i][1]-r.xy[i-1][1]);segN++;}});
   const avg=segN?segSum/segN:32;
   const f=Math.min(6,Math.max(1,32/Math.max(avg,1)));
-  return {name:l.name,color:l.color,isMetro:true,metroId:l.id,
-    routes:srcRoutes.map(r=>({color:l.color,dash:!!r.dash,metroLine:l.name,
+  return {name:_metroMapLabel(l),color:l.color,isMetro:true,metroId:l.id,
+    routes:srcRoutes.map(r=>({color:l.color,dash:!!r.dash,metroLine:l.name,draft:l.active===false,
       stations:r.stations.map((n,i)=>({n,x:Math.round(r.xy[i][0]*f),y:Math.round(r.xy[i][1]*f)}))}))};
 }
 // 권역 전체 전철 노선도 — 해당 권역 전 노선을 한 좌표계로 겹쳐 그림(관제 모드처럼).
@@ -4973,10 +4989,10 @@ let _metroRegionCache={};
 function _metroRegionAsMapLine(region){
   if(typeof METRO_LINES==='undefined')return null;
   if(_metroRegionCache[region])return _metroRegionCache[region];
-  const lines=METRO_LINES.filter(l=>l.region===region);
+  const lines=_metroMapCatalog().filter(l=>l.region===region);
   if(!lines.length)return null;
   let segSum=0,segN=0;
-  lines.forEach(l=>{(l.routes||[{stations:l.stations,xy:l.xy}]).forEach(r=>{
+  (lines.some(l=>l.active!==false)?lines.filter(l=>l.active!==false):lines).forEach(l=>{(l.routes||[{stations:l.stations,xy:l.xy}]).forEach(r=>{
     for(let i=1;i<r.xy.length;i++){segSum+=Math.hypot(r.xy[i][0]-r.xy[i-1][0],r.xy[i][1]-r.xy[i-1][1]);segN++;}});});
   const avg=segN?segSum/segN:32;
   // 권역 지도는 실좌표(위경도 투영)를 그대로 겹쳐 그린다. 밀림(spread) 없이 그리므로
@@ -4984,7 +5000,7 @@ function _metroRegionAsMapLine(region){
   const f=Math.min(7,Math.max(3,44/Math.max(avg,1)));
   const routes=[];
   lines.forEach(l=>{(l.routes||[{stations:l.stations,xy:l.xy}]).forEach(r=>{
-    routes.push({color:l.color,dash:!!r.dash,metroLine:l.name,
+    routes.push({color:l.color,dash:!!r.dash,metroLine:l.name,draft:l.active===false,
       stations:r.stations.map((n,i)=>({n,x:Math.round(r.xy[i][0]*f),y:Math.round(r.xy[i][1]*f)}))});
   });});
   return _metroRegionCache[region]={name:region+' 권역 전체',color:'#8b949e',isMetro:true,allView:true,metroRegion:region,noSpread:true,lineCount:lines.length,routes};
@@ -5007,16 +5023,16 @@ function _metroRegionsAsMapLine(encodedRegions){
 // 권역과 무관하게 여러 노선 혼합 가능. 라벨은 시·종착역 + 고른 노선끼리의 환승역(좌표 공유).
 function _metroPickAsMapLine(){
   if(typeof METRO_LINES==='undefined')return null;
-  const lines=METRO_LINES.filter(l=>_metroPickSet.has(l.id));
+  const lines=_metroMapCatalog().filter(l=>_metroPickSet.has(l.id));
   if(!lines.length)return null;
   let segSum=0,segN=0;
-  lines.forEach(l=>{(l.routes||[{stations:l.stations,xy:l.xy}]).forEach(r=>{
+  (lines.some(l=>l.active!==false)?lines.filter(l=>l.active!==false):lines).forEach(l=>{(l.routes||[{stations:l.stations,xy:l.xy}]).forEach(r=>{
     for(let i=1;i<r.xy.length;i++){segSum+=Math.hypot(r.xy[i][0]-r.xy[i-1][0],r.xy[i][1]-r.xy[i-1][1]);segN++;}});});
   const avg=segN?segSum/segN:32;
   const f=Math.min(7,Math.max(3,44/Math.max(avg,1)));
   const routes=[];
   lines.forEach(l=>{(l.routes||[{stations:l.stations,xy:l.xy}]).forEach(r=>{
-    routes.push({color:l.color,dash:!!r.dash,metroLine:l.name,
+    routes.push({color:l.color,dash:!!r.dash,metroLine:l.name,draft:l.active===false,
       stations:r.stations.map((n,i)=>({n,x:Math.round(r.xy[i][0]*f),y:Math.round(r.xy[i][1]*f)}))});
   });});
   return {name:'겹쳐보기',color:'#8b949e',isMetro:true,allView:true,noSpread:true,metroPick:true,lineCount:lines.length,routes};
@@ -5077,7 +5093,7 @@ function showMapLine(lineKey, btn){
     :(typeof lineKey==='string'&&lineKey.startsWith('metro:'))?_metroAsMapLine(lineKey.slice(6))
     :(lineKey==='all'?_allAsMapLine():MAP_LINES[lineKey]);
   const schematicLabel=document.getElementById('map-schematic-notice');
-  if(schematicLabel)schematicLabel.hidden=!line?.isMetro;
+  if(schematicLabel){schematicLabel.hidden=!line?.isMetro;schematicLabel.textContent='운행 노선도(위치 개략 표시) · 열차 위치는 시간표를 기준으로 표시하며 실제 지리 위치와 다를 수 있습니다.'+(line?.routes?.some(r=>r.draft)?' · 경춘선 점선: 미운행 노선(시간표 없음)':'');}
   if(!line){ const wrap=document.getElementById('map-svg-wrap'); if(wrap&&typeof lineKey==='string'&&lineKey.startsWith('metropick:'))wrap.innerHTML='<div style="padding:40px 16px;text-align:center;color:var(--text2)">겹쳐 볼 노선을 칩에서 선택하세요</div>'; return; }
   const reachView=_mapReachability&&(
     (_mapReachability.mode==='train'&&['all','north','allregions'].includes(lineKey))||
@@ -5182,7 +5198,7 @@ function showMapLine(lineKey, btn){
   }
   _metroMapSegments=new Map();
   routes.forEach(r=>{
-    const isBranch=r.dash||false;   // 지선/경유: 본선과 같은 색, 점선
+    const isBranch=r.dash||false;   // 지선/경유 또는 미운행 노선: 점선
     const verified=_metroMapRevisedLine(r.metroLine);
     let d='';
     if(verified){
@@ -5297,7 +5313,8 @@ function showMapLine(lineKey, btn){
       const nodeColor=isJourneyPoint?r.color:isReachable?'var(--accent)':r.color;
       const nodeOpacity=reachView&&!isReachable?'0.14':(faded?'0.35':'1');
       // 히트 영역
-      parts.push(`<circle class="map-station-hit" cx="${x}" cy="${y}" r="${r2+8}" fill="transparent" style="cursor:pointer" onclick="openMapPopup('${s.n}','${line.name}')"><title>${s.n}</title></circle>`);
+      if(r.draft&&_metroDraftStationOnly(s.n))parts.push(`<circle class="map-station-hit" cx="${x}" cy="${y}" r="${r2+8}" fill="transparent" style="cursor:pointer" onclick="openDraftMapPopup('${s.n}')"><title>${s.n} · 경춘선 미운행</title></circle>`);
+      else parts.push(`<circle class="map-station-hit" cx="${x}" cy="${y}" r="${r2+8}" fill="transparent" style="cursor:pointer" onclick="openMapPopup('${s.n}','${r.draft?'기존 운행 노선':line.name}')"><title>${s.n}</title></circle>`);
       // 역 점
       if(isReachOrigin)parts.push(`<circle cx="${x}" cy="${y}" r="15" fill="none" stroke="var(--accent)" stroke-width="2" opacity=".35" pointer-events="none"/>`);
       parts.push(`<circle class="map-station-node${isReachable?' map-station-reachable':''}${isReachOrigin?' origin':''}" cx="${x}" cy="${y}" r="${r2}" fill="var(--bg2)" stroke="${nodeColor}" stroke-width="${sw}" opacity="${nodeOpacity}" pointer-events="none"/>`);
