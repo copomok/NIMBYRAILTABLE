@@ -186,9 +186,9 @@ test('공지 이미지 배포 버전이 CSS·데이터·서비스워커에 함�
   const serviceWorker = read('sw.js');
 
   assert.match(index, /nimbi_redesign\.css\?v=2026100703/);
-  assert.match(index, /nimbi_rail_notices\.js\?v=2026110201/);
+  assert.match(index, /nimbi_rail_notices\.js\?v=2027010101/);
   assert.match(index, /nimbi_rail\.css\?v=2026100703/);
-  assert.match(serviceWorker, /CACHE_NAME = 'nimbirail-2026122801'/);
+  assert.match(serviceWorker, /CACHE_NAME = 'nimbirail-2027010101'/);
 });
 
 test('전철 역명 변경 공지는 노선별 개명과 동명이역 해소 내용을 안내한다', () => {
@@ -280,4 +280,14 @@ test('고남 경유 ITX-마음 신설 공지는 운행계획과 두 시간표 �
   }
   assert.match(notices, /20261008-gonam-itx-summary\.svg/);
   assert.match(notices, /20261008-gonam-itx\.svg/);
+});
+
+test('1월 1일 전철 개편 안내는 확인된 노선과 미반영 시간표를 구분한다', () => {
+  const context=vm.createContext({});
+  vm.runInContext(`${read('data/nimbi_rail_notices.js')}\nglobalThis.rows=NOTICES;`,context);
+  const notice=context.rows.find(row=>row.date==='2027-01-01'&&row.title.includes('대개편 예정'));
+  assert.ok(notice);
+  assert.equal(notice.cat,'route');
+  for(const wording of ['새 노선 및 시간표가 아직 적용되지 않았습니다','시간표 원본 검증 후 적용','미확정','동부선 정차 목록에서는 확인되지 않아'])assert.ok(notice.body.includes(wording),wording);
+  for(const station of ['와동','구성','고속터미널','언주','역삼중앙','광나루','하남풍산','부평시장'])assert.ok(notice.body.includes(station),station);
 });

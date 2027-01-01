@@ -1408,5 +1408,16 @@ const NOTICES = [
 
 기존 열차 중 시발역 출발 시각이 바뀐 23편과 재배치한 무궁화호 28편의 기존·변경 출발 시각은 <a href="reports/2026-10-30-north-timetable-revision.md" target="_blank" rel="noopener noreferrer">전체 변경 보고서</a>에서 확인할 수 있습니다.<br><br>
 <a class="notice-timetable-attachment summary" href="assets/notices/20261030-north-timetable-revision.svg" target="_blank" rel="noopener noreferrer"><img src="assets/notices/20261030-north-timetable-revision.svg" alt="10월 30일 북한 지역 일반열차 신설 및 시간표 정정 요약" loading="lazy"><span>신설·정정 내용 한눈에 보기</span></a>`
+  },
+  {
+    date:'2027-01-01',
+    cat:'route',
+    title:'전철 노선 대개편 예정 안내 (원본 자료 확인 중)',
+    body:`2027년 1월 1일 전철 개편에 맞춰 님비레일·레일링크·님비메트로의 노선도, 철도 선형 및 열차 운행 데이터 동기화를 준비하고 있습니다.<br><br>
+<div class="n-box"><strong>반영 준비 안내입니다. 현재 앱에는 이번 개편의 새 노선 및 시간표가 아직 적용되지 않았습니다.</strong><br>1월 1일 19:52 기준 게임 공유 저장본의 변경된 노선 기록 13개(지선·운행 변형 포함)와 교하선 구간을 비교했습니다. 확인한 역 순서·위치는 아래와 같습니다. 새로운 도착·출발 시각과 운행편은 시간표 원본 검증 후 적용합니다.</div><br>
+<strong>■ 충청권</strong><ul><li>충청선 북청주–옥천 계통 와동역, 증평–계룡 계통 구성역·와동역 추가 확인</li><li>청주선 주성–구성 연장 확인</li></ul>
+<strong>■ 수도권</strong><ul><li>교하선 반포·서강남·서초 일대 선형 개량 자료 확인 중</li><li>동부선 고속터미널역, 노원선 언주역·역삼중앙역 추가 확인</li><li>서산선 상일동–성내 일대 암사역·천호공원역 추가 확인</li><li>남북선 구의–광나루–천호–강동–길동–생태공원–남상일–하남풍산–미사공원 연장 확인</li><li>강남선 남광명–다산 노선과 남부터미널·대치·아시아선수촌·생태공원 등 정차역 추가 확인</li><li>별도 경춘선(가산–사농) 계획 노선 기록 확인. 배정 열차와 실제 운행 개시·시간표는 미확정</li><li>인천종단선 부평시장역 추가 확인</li></ul>
+<div class="n-warn">동부선 하남풍산역은 공유 저장본의 동부선 정차 목록에서는 확인되지 않아 추가 확인이 필요합니다.</div><br>
+신설역별 시간표·승강장과 실제 열차 이동 경로가 일치하도록 검증한 후 순차 적용하겠습니다.`
   }
 ];
