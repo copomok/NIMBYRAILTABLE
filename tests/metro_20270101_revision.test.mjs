@@ -130,7 +130,7 @@ test('scheduled schematic continuity is independent of geographic proof',()=>{
   const manifest=data.c.NIMBI_CURRENT_METRO_GEOMETRY;
   assert.equal(manifest.strictFamilies.length,7);
   const from={x:1,y:2},to={x:100,y:70},pendingPairs=new Set();let pendingDirections=0;
-  assert.equal(manifest.segments.length,103);assert.equal(manifest.pending.length,34);
+  assert.equal(manifest.segments.length,138);assert.equal(manifest.pending.length,2);
   for(const name of manifest.strictFamilies){
     const sched=data.sched[name],seen=new Set();
     for(const trip of sched.t)for(let i=0;i+3<trip.length;i+=3){
@@ -145,7 +145,7 @@ test('scheduled schematic continuity is independent of geographic proof',()=>{
       const mid=data.c.tracePoint(projected,.5);assert.ok(Number.isFinite(mid.x)&&Number.isFinite(mid.y),name+' '+key);
     }
   }
-  assert.equal(pendingDirections,35);assert.equal(pendingPairs.size,18);
+  assert.equal(pendingDirections,2);assert.equal(pendingPairs.size,1);
   assert.match(html,/운행 노선도\(위치 개략 표시\)/);
   assert.doesNotMatch(js,/map-pending-geometry|_metroMapDirectionPending|위치 미표시/);
   assert.match(js,/isBranch&&!verified\?'stroke-dasharray=/);
@@ -192,4 +192,62 @@ test('충청선 schematic uses actual main and branch stop sequences for movemen
   const result=data.c.legacySchematic(line);assert.equal(result.cnt,1);
   assert.ok(!/top:NaNpx|top:undefinedpx/.test(result.html));
   assert.match(result.html,/tsx-arw/);
+});
+
+test('recovered multi-feature traces cover all source spans with exact reciprocal-cell joins and separate route variants',()=>{
+  const manifest=data.c.NIMBI_CURRENT_METRO_GEOMETRY,source=data.c.NIMBI_CURRENT_GEO_MAP;
+  const recovered=manifest.segments.filter(s=>Array.isArray(s.sourceSpans));
+  assert.equal(recovered.length,20);
+  const cell=p=>p.map(n=>Math.round(n*1e6));
+  const dist=(p,a,b)=>{
+    const k=Math.cos(p[1]*Math.PI/180),dx=(b[0]-a[0])*k,dy=b[1]-a[1],px=(p[0]-a[0])*k,py=p[1]-a[1];
+    const f=Math.max(0,Math.min(1,(px*dx+py*dy)/(dx*dx+dy*dy||1)));
+    return Math.hypot(px-f*dx,py-f*dy)*111320;
+  };
+  const length=(a,b)=>Math.hypot((b[0]-a[0])*Math.cos(a[1]*Math.PI/180),b[1]-a[1])*111320;
+  for(const proof of recovered){
+    const label=proof.family+' '+proof.from+'–'+proof.to;
+    assert.equal(proof.geometrySourceSha256,manifest.source.geoSha256,label);
+    assert.equal(proof.priorRawSourceSha256,manifest.source.oldRawPlatformSourceSha256,label);
+    assert.equal(proof.platformSourceVerified,false,label);
+    assert.equal(proof.verification,'prior-raw-reciprocal-track-id-chain-and-current-source-quantization-cell-spans');
+    arrEqual(proof.sourceSpans.map(s=>s.sourcePathId),proof.sourcePathIds);
+    assert.equal(proof.sourceSpans[0].start,0,label);
+    assert.equal(proof.sourceSpans.at(-1).end,proof.points.length-1,label);
+    assert.equal(proof.junctionProof.length,proof.sourceSpans.length-1,label);
+    for(let i=0;i<proof.sourceSpans.length;i++){
+      const span=proof.sourceSpans[i],track=source.tracks[span.sourcePathId];
+      assert.ok(track?.length>=2&&span.end>span.start,label);
+      arrEqual(cell(proof.points[span.start]),span.entryCell);
+      arrEqual(cell(proof.points[span.end]),span.exitCell);
+      if(i){
+        const prev=proof.sourceSpans[i-1],j=proof.junctionProof[i-1];
+        assert.equal(prev.end,span.start,label);
+        arrEqual(prev.exitCell,span.entryCell);arrEqual(j.cell,span.entryCell);
+        assert.equal(j.fromPathId,prev.sourcePathId,label);assert.equal(j.toPathId,span.sourcePathId,label);
+        assert.equal(j.rawReciprocal,true,label);assert.ok(j.rawTrackIds.length>=2,label);
+        assert.ok(j.projectionDiscrepancyMetres<=.1,label);assert.ok(j.rawEdgeDistanceMetres<=5.1,label);assert.ok(j.turnAngleDeg<3.1,label);
+      }
+      // The published current map is simplified to about 1m. Check every 5m sample of
+      // each raw-source span against that retained feature; no invented inter-feature bridges.
+      for(let k=span.start+1;k<=span.end;k++){
+        const a=proof.points[k-1],b=proof.points[k],n=Math.max(1,Math.ceil(length(a,b)/5));
+        for(let j=0;j<=n;j++){
+          const p=[a[0]+(b[0]-a[0])*j/n,a[1]+(b[1]-a[1])*j/n];
+          let nearest=Infinity;
+          for(let t=1;t<track.length;t++)nearest=Math.min(nearest,dist(p,track[t-1],track[t]));
+          assert.ok(nearest<=1.2,label+' source span drift '+nearest);
+        }
+      }
+    }
+  }
+  const variants=recovered.filter(s=>s.family==='충청선'&&s.routeVariant);
+  assert.equal(variants.length,4);
+  assert.equal(new Set(variants.map(s=>s.lineId)).size,2);
+  assert.equal(new Set(variants.map(s=>s.routeVariant)).size,2);
+  for(const id of new Set(variants.map(s=>s.lineId))){
+    const pair=variants.filter(s=>s.lineId===id);assert.equal(pair.length,2);
+    assert.equal(pair[0].a,pair[1].b);assert.equal(pair[0].b,pair[1].a);
+  }
+  assert.ok(variants[0].sourcePathIds.join(',')!==variants.find(s=>s.lineId!==variants[0].lineId).sourcePathIds.join(','));
 });
