@@ -186,9 +186,9 @@ test('공지 이미지 배포 버전이 CSS·데이터·서비스워커에 함�
   const serviceWorker = read('sw.js');
 
   assert.match(index, /nimbi_redesign\.css\?v=2026100703/);
-  assert.match(index, /nimbi_rail_notices\.js\?v=2027010103/);
+  assert.match(index, /nimbi_rail_notices\.js\?v=2027010104/);
   assert.match(index, /nimbi_rail\.css\?v=2026100703/);
-  assert.match(serviceWorker, /CACHE_NAME = 'nimbirail-2027010103'/);
+  assert.match(serviceWorker, /CACHE_NAME = 'nimbirail-2027010104'/);
 });
 
 test('전철 역명 변경 공지는 노선별 개명과 동명이역 해소 내용을 안내한다', () => {
@@ -296,5 +296,5 @@ test('1월 1일 2차 공지는 시간표 반영과 실제 선형 보류를 구�
   const c=vm.createContext({});vm.runInContext(read('data/nimbi_rail_notices.js')+'\nglobalThis.rows=NOTICES;',c);
   const n=c.rows.find(n=>n.title.includes('대개편 2차 반영'));assert.ok(n);
   assert.equal(n.cat,'route');
-  for(const s of ['1,273개','충청선','교하선','동부선','노원선','서산선','남북선','강남선','경춘선','배정 열차와 운행편이 없어','실제 선형 검증 중','18개 노선별 역간 구간','열차 위치를 표시하지 않습니다'])assert.ok(n.body.includes(s),s);
+  for(const s of ['1,273개','충청선','교하선','동부선','노원선','서산선','남북선','강남선','경춘선','배정 열차와 운행편이 없어','실제 선형 검증 중','18개 노선별 역간 구간','역간 연결을 정상적으로 표시','열차 위치도 시간표 기준으로 노선도를 따라 표시','지리 지도에서 해당 방향의 실제 선형과 이동 중인 열차 위치를 표시하지 않습니다'])assert.ok(n.body.includes(s),s);
 });

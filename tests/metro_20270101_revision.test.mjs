@@ -123,10 +123,10 @@ test('embedded mainline-only RailLink can safely skip the metro overlay',()=>{
   assert.match(sw,/CACHE='raillink-2027010102'/);
 });
 
-test('strict revised geography never substitutes a fabricated straight moving path',()=>{
+test('scheduled schematic continuity is independent of geographic proof',()=>{
   const js=fs.readFileSync('js/nimbi_rail.js','utf8');
   const start=js.indexOf('function _metroMapSegmentKey('),end=js.indexOf('\nfunction _updateMetroMapTrains(',start);
-  vm.runInContext(js.slice(start,end)+'\nglobalThis.pendingDir=_metroMapDirectionPending;globalThis.drawSegment=_metroMapProjectedSegment;',data.c);
+  vm.runInContext(js.slice(start,end)+'\nglobalThis.drawSegment=_metroMapProjectedSegment;globalThis.tracePoint=_metroMapPointAlong;globalThis.toPath=_metroMapSegmentPath;',data.c);
   const manifest=data.c.NIMBI_CURRENT_METRO_GEOMETRY;
   assert.equal(manifest.strictFamilies.length,7);
   const from={x:1,y:2},to={x:100,y:70},pendingPairs=new Set();let pendingDirections=0;
@@ -137,19 +137,44 @@ test('strict revised geography never substitutes a fabricated straight moving pa
       const a=sched.s[trip[i+2]],b=sched.s[trip[i+5]],key=a+'|'+b;if(seen.has(key))continue;seen.add(key);
       const has=(x,y)=>manifest.segments.some(p=>p.family===name&&p.a===r.stationIds[x]&&p.b===r.stationIds[y]);
       const pending=(x,y)=>manifest.pending.some(p=>p.family===name&&p.a===r.stationIds[x]&&p.b===r.stationIds[y])||(name==='강남선'&&!has(x,y));
-      assert.equal(data.c.pendingDir(name,a,b),pending(a,b),name+' '+key);
       if(pending(a,b)){pendingDirections++;pendingPairs.add(name+'|'+[a,b].sort().join('|'));}
       const projected=data.c.drawSegment(name,a,b,from,to);
       if(has(a,b)||has(b,a)){assert.ok(projected?.length>=2,name+' '+key);arrEqual(projected[0],from);arrEqual(projected.at(-1),to);}
-      else if(pending(a,b)||pending(b,a))assert.equal(projected,null,name+' '+key);
       else arrEqual(projected,[from,to]);
+      assert.match(data.c.toPath(projected),/^M.+ L.+/);
+      const mid=data.c.tracePoint(projected,.5);assert.ok(Number.isFinite(mid.x)&&Number.isFinite(mid.y),name+' '+key);
     }
   }
   assert.equal(pendingDirections,35);assert.equal(pendingPairs.size,18);
   assert.match(html,/운행 노선도\(위치 개략 표시\)/);
-  assert.match(js,/map-pending-geometry/);
-  assert.match(js,/_metroMapDirectionPending\(line.name,train.fromStn,train.toStn\)/);
-  assert.match(js,/위치 미표시/);
+  assert.doesNotMatch(js,/map-pending-geometry|_metroMapDirectionPending|위치 미표시/);
+  assert.match(js,/isBranch&&!verified\?'stroke-dasharray=/);
+  assert.match(js,/_metroMapPointAlong\(segment,frac\)/);
+  assert.match(html,/실제 지리 위치와 다를 수 있습니다/);
+});
+
+test('all nine revised diagram routes cover every directed scheduled adjacency, including branches',()=>{
+  const js=fs.readFileSync('js/nimbi_rail.js','utf8');
+  const start=js.indexOf('function _metroMapSegmentKey('),end=js.indexOf('\nfunction _updateMetroMapTrains(',start);
+  vm.runInContext(js.slice(start,end)+'\nglobalThis.drawSegment=_metroMapProjectedSegment;globalThis.tracePoint=_metroMapPointAlong;',data.c);
+  for(const name of names){
+    const l=line(name),segments=new Map(),positions=new Map();
+    for(const route of l.routes)route.stations.forEach((n,i)=>{if(!positions.has(n)){const [x,y]=route.xy[i];positions.set(n,{x,y});}});
+    for(const route of l.routes)for(let i=1;i<route.stations.length;i++){
+      const a=route.stations[i-1],b=route.stations[i],from=positions.get(a),to=positions.get(b);
+      const points=data.c.drawSegment(name,a,b,from,to);
+      assert.ok(points.length>=2,name+' '+a+'–'+b);
+      arrEqual(points[0],from);arrEqual(points.at(-1),to);
+      segments.set(a+'|'+b,points);segments.set(b+'|'+a,points.slice().reverse());
+    }
+    const sched=data.sched[name],checked=new Set();
+    for(const trip of sched.t)for(let i=0;i+3<trip.length;i+=3){
+      const a=sched.s[trip[i+2]],b=sched.s[trip[i+5]],key=a+'|'+b;
+      if(checked.has(key))continue;checked.add(key);
+      const segment=segments.get(key);assert.ok(segment,name+' missing drawable '+key);
+      for(const f of [0,.5,1]){const p=data.c.tracePoint(segment,f);assert.ok(Number.isFinite(p.x)&&Number.isFinite(p.y),name+' '+key);}
+    }
+  }
 });
 
 test('충청선 schematic uses actual main and branch stop sequences for movement',()=>{

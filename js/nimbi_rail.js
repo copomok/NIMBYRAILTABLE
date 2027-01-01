@@ -3293,32 +3293,20 @@ function _mapLineEdgeSet(key){
 // moving train marker share this exact same sampled polyline.
 function _metroMapSegmentKey(line,a,b){return `${line}|${a}|${b}`;}
 function _metroMapRevisedLine(line){return !!globalThis.NIMBI_METRO_JANUARY_REVISION?.lines?.[line];}
-// A pending source edge is still a verified passenger adjacency, not a
-// verified geographic trace. Draw it only as a dotted schematic connection;
-// no moving marker is placed on the unverified geographic span.
+// This renderer is a schedule-based schematic, not the geographic map.
+// A confirmed station adjacency is drawn normally even without a source trace.
+// Actual geographic data/proof status remains separate and unchanged.
 function _metroMapSourceProof(line,a,b){
   const ids=globalThis.NIMBI_METRO_JANUARY_REVISION?.stationIds||{};
   return globalThis.NIMBI_CURRENT_METRO_GEOMETRY?.segments?.find(s=>s.family===line&&s.a===ids[a]&&s.b===ids[b]);
 }
-function _metroMapDirectionPending(line,a,b){
-  const manifest=globalThis.NIMBI_CURRENT_METRO_GEOMETRY,ids=globalThis.NIMBI_METRO_JANUARY_REVISION?.stationIds||{};
-  return !!manifest?.pending?.some(p=>p.family===line&&p.a===ids[a]&&p.b===ids[b])||
-    (line==='강남선'&&!!manifest?.strictFamilies?.includes(line)&&!_metroMapSourceProof(line,a,b));
-}
-function _metroMapPendingEdge(line,a,b){
-  return (_metroMapDirectionPending(line,a,b)||_metroMapDirectionPending(line,b,a))&&!_metroMapSourceProof(line,a,b)&&!_metroMapSourceProof(line,b,a);
-}
-function _metroMapProofRequired(line,a,b){
-  const pair=[a,b].sort().join('|');
-  return (line==='청주선'&&pair==='구성|주성')||(line==='인천종단선'&&['갈산|부평시장','부평|부평시장'].includes(pair))||_metroMapPendingEdge(line,a,b);
-}
 function _metroMapProjectedSegment(line,a,b,from,to){
   const proof=_metroMapSourceProof(line,a,b),reverse=!proof&&_metroMapSourceProof(line,b,a);
-  if(!proof&&!reverse)return _metroMapProofRequired(line,a,b)?null:[from,to];
+  if(!proof&&!reverse)return [from,to];
   const coords=proof?proof.points:reverse.points.slice().reverse(),origin=coords[0],end=coords.at(-1);
   const lonScale=Math.cos((origin[1]+end[1])*Math.PI/360);
   const sx=(end[0]-origin[0])*lonScale,sy=-(end[1]-origin[1]),den=sx*sx+sy*sy;
-  if(!den||coords.length<2)return null;
+  if(!den||coords.length<2)return [from,to];
   const dx=to.x-from.x,dy=to.y-from.y;
   const points=coords.map(p=>{
     const px=(p[0]-origin[0])*lonScale,py=-(p[1]-origin[1]);
@@ -3352,12 +3340,12 @@ function _updateMetroMapTrains(svgEl){
   }else if(_mapCurrentLine.startsWith('metropick:')){
     lines=METRO_LINES.filter(line=>_metroPickSet.has(line.id));
   }
-  const markers=[];let pendingPositions=0;
+  const markers=[];
   lines.forEach(line=>_metroLineLiveTrains(line.name).forEach(train=>{
     const from=_mapStnPos[train.fromStn],to=_mapStnPos[train.toStn]||from;if(!from||!to)return;
     const frac=train.atStation?0:Math.min(1,Math.max(0,train.frac||0));
     const segment=_metroMapSegments.get(_metroMapSegmentKey(line.name,train.fromStn,train.toStn));
-    if(_metroMapRevisedLine(line.name)&&!train.atStation&&(!segment||_metroMapDirectionPending(line.name,train.fromStn,train.toStn))){pendingPositions++;return;}
+    if(_metroMapRevisedLine(line.name)&&!train.atStation&&!segment)return;
     const position=segment?_metroMapPointAlong(segment,frac):{x:from.x+(to.x-from.x)*frac,y:from.y+(to.y-from.y)*frac,angle:Math.atan2(to.y-from.y,to.x-from.x)*180/Math.PI};
     markers.push({line,train,...position});
   }));
@@ -3378,7 +3366,7 @@ function _updateMetroMapTrains(svgEl){
     else svgEl.appendChild(layer);
   }
   svgEl.querySelectorAll('.metro-map-train').forEach(node=>{const line=node.dataset.line,svc=Number(node.dataset.svc),entry=markers.find(item=>item.line.name===line&&item.train.svcIdx===svc);if(entry){const open=event=>{event.stopPropagation();openMetroTrain(line,svc,entry.train.clickClock);};node.addEventListener('click',open);node.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();open(event);}});}});
-  const countEl=document.getElementById('map-train-count');if(countEl)countEl.textContent=`운행 중 ${markers.length+pendingPositions}편${pendingPositions?' · 위치 미표시 '+pendingPositions+'편':''}`;
+  const countEl=document.getElementById('map-train-count');if(countEl)countEl.textContent=`운행 중 ${markers.length}편`;
 }
 
 function updateMapTrains(){
@@ -5201,16 +5189,12 @@ function showMapLine(lineKey, btn){
       for(let i=1;i<r.stations.length;i++){
         const a=r.stations[i-1],b=r.stations[i],pa=stnPos[a.n],pb=stnPos[b.n];
         const points=_metroMapProjectedSegment(r.metroLine,a.n,b.n,pa,pb);
-        if(!points){
-          parts.push(`<path class="map-pending-geometry" d="M${pa.x},${pa.y} L${pb.x},${pb.y}" fill="none" stroke="${r.color}" stroke-width="3" stroke-dasharray="2,6" opacity=".65"><title>시간표 연결 확인 · 실제 선형 확인 중</title></path>`);
-          continue;
-        }
         _metroMapSegments.set(_metroMapSegmentKey(r.metroLine,a.n,b.n),points);
         _metroMapSegments.set(_metroMapSegmentKey(r.metroLine,b.n,a.n),points.slice().reverse());
         d+=_metroMapSegmentPath(points)+' ';
       }
     }else d=smoothPath(r.stations, ox, oy);
-    parts.push(`<path d="${d}" fill="none" stroke="${reachView||journeyView?'var(--text3)':r.color}" stroke-width="${isAllView?2.5:(isBranch?4:5)}" stroke-linecap="round" stroke-linejoin="round" ${isBranch?'stroke-dasharray="9,9"':''} opacity="${reachView||journeyView?0.18:(isAllView?0.75:(isBranch?0.85:1))}"/>`);
+    parts.push(`<path d="${d}" fill="none" stroke="${reachView||journeyView?'var(--text3)':r.color}" stroke-width="${isAllView?2.5:(isBranch?4:5)}" stroke-linecap="round" stroke-linejoin="round" ${isBranch&&!verified?'stroke-dasharray="9,9"':''} opacity="${reachView||journeyView?0.18:(isAllView?0.75:(isBranch?0.85:1))}"/>`);
   });
   if(reachView&&reachView.edges){
     routes.forEach(r=>{
