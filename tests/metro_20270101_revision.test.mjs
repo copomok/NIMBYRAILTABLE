@@ -122,3 +122,49 @@ test('embedded mainline-only RailLink can safely skip the metro overlay',()=>{
   assert.match(shell,/boot\.js\?v=2027010102/);assert.match(sw,/boot\.js\?v=2027010102/);
   assert.match(sw,/CACHE='raillink-2027010102'/);
 });
+
+test('strict revised geography never substitutes a fabricated straight moving path',()=>{
+  const js=fs.readFileSync('js/nimbi_rail.js','utf8');
+  const start=js.indexOf('function _metroMapSegmentKey('),end=js.indexOf('\nfunction _updateMetroMapTrains(',start);
+  vm.runInContext(js.slice(start,end)+'\nglobalThis.pendingDir=_metroMapDirectionPending;globalThis.drawSegment=_metroMapProjectedSegment;',data.c);
+  const manifest=data.c.NIMBI_CURRENT_METRO_GEOMETRY;
+  assert.equal(manifest.strictFamilies.length,7);
+  const from={x:1,y:2},to={x:100,y:70},pendingPairs=new Set();let pendingDirections=0;
+  assert.equal(manifest.segments.length,103);assert.equal(manifest.pending.length,34);
+  for(const name of manifest.strictFamilies){
+    const sched=data.sched[name],seen=new Set();
+    for(const trip of sched.t)for(let i=0;i+3<trip.length;i+=3){
+      const a=sched.s[trip[i+2]],b=sched.s[trip[i+5]],key=a+'|'+b;if(seen.has(key))continue;seen.add(key);
+      const has=(x,y)=>manifest.segments.some(p=>p.family===name&&p.a===r.stationIds[x]&&p.b===r.stationIds[y]);
+      const pending=(x,y)=>manifest.pending.some(p=>p.family===name&&p.a===r.stationIds[x]&&p.b===r.stationIds[y])||(name==='강남선'&&!has(x,y));
+      assert.equal(data.c.pendingDir(name,a,b),pending(a,b),name+' '+key);
+      if(pending(a,b)){pendingDirections++;pendingPairs.add(name+'|'+[a,b].sort().join('|'));}
+      const projected=data.c.drawSegment(name,a,b,from,to);
+      if(has(a,b)||has(b,a)){assert.ok(projected?.length>=2,name+' '+key);arrEqual(projected[0],from);arrEqual(projected.at(-1),to);}
+      else if(pending(a,b)||pending(b,a))assert.equal(projected,null,name+' '+key);
+      else arrEqual(projected,[from,to]);
+    }
+  }
+  assert.equal(pendingDirections,35);assert.equal(pendingPairs.size,18);
+  assert.match(html,/운행 노선도\(위치 개략 표시\)/);
+  assert.match(js,/map-pending-geometry/);
+  assert.match(js,/_metroMapDirectionPending\(line.name,train.fromStn,train.toStn\)/);
+  assert.match(js,/위치 미표시/);
+});
+
+test('충청선 schematic uses actual main and branch stop sequences for movement',()=>{
+  const js=fs.readFileSync('js/nimbi_rail.js','utf8');
+  const start=js.indexOf('function _metroSchCanvasLegacy('),end=js.indexOf('\n}',start)+2;
+  const line=data.lines.find(l=>l.name==='충청선'),main=line.routes[0].stations,branch=data.geo.충청선.b[0].s;
+  const index=branch.findIndex((n,i)=>i<branch.length-1&&!main.includes(n));assert.ok(index>=0);
+  data.c.SX={NAMEW:50,TOP:30,ROW:62,G:20,BW:12,PO:3};
+  data.c._sxY=coords=>coords.map((_,i)=>30+i*62);
+  data.c._sxRoute=(names,_,axis)=>({plats:'',tracks:'',up:axis-10,dn:axis+10,maxX:axis+20,minX:axis-20});
+  data.c._opsEsc=x=>String(x);
+  data.c._sxMetroServiceStops=()=>branch;
+  data.c._metroLineLiveTrains=()=>[{fromStn:branch[index],toStn:branch[index+1],frac:.5,svcIdx:0,dest:branch.at(-1)}];
+  vm.runInContext(js.slice(start,end)+'\nglobalThis.legacySchematic=_metroSchCanvasLegacy;',data.c);
+  const result=data.c.legacySchematic(line);assert.equal(result.cnt,1);
+  assert.ok(!/top:NaNpx|top:undefinedpx/.test(result.html));
+  assert.match(result.html,/tsx-arw/);
+});

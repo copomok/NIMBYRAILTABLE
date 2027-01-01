@@ -3293,16 +3293,29 @@ function _mapLineEdgeSet(key){
 // moving train marker share this exact same sampled polyline.
 function _metroMapSegmentKey(line,a,b){return `${line}|${a}|${b}`;}
 function _metroMapRevisedLine(line){return !!globalThis.NIMBI_METRO_JANUARY_REVISION?.lines?.[line];}
+// A pending source edge is still a verified passenger adjacency, not a
+// verified geographic trace. Draw it only as a dotted schematic connection;
+// no moving marker is placed on the unverified geographic span.
+function _metroMapSourceProof(line,a,b){
+  const ids=globalThis.NIMBI_METRO_JANUARY_REVISION?.stationIds||{};
+  return globalThis.NIMBI_CURRENT_METRO_GEOMETRY?.segments?.find(s=>s.family===line&&s.a===ids[a]&&s.b===ids[b]);
+}
+function _metroMapDirectionPending(line,a,b){
+  const manifest=globalThis.NIMBI_CURRENT_METRO_GEOMETRY,ids=globalThis.NIMBI_METRO_JANUARY_REVISION?.stationIds||{};
+  return !!manifest?.pending?.some(p=>p.family===line&&p.a===ids[a]&&p.b===ids[b])||
+    (line==='강남선'&&!!manifest?.strictFamilies?.includes(line)&&!_metroMapSourceProof(line,a,b));
+}
+function _metroMapPendingEdge(line,a,b){
+  return (_metroMapDirectionPending(line,a,b)||_metroMapDirectionPending(line,b,a))&&!_metroMapSourceProof(line,a,b)&&!_metroMapSourceProof(line,b,a);
+}
 function _metroMapProofRequired(line,a,b){
   const pair=[a,b].sort().join('|');
-  return (line==='청주선'&&pair==='구성|주성')||(line==='인천종단선'&&['갈산|부평시장','부평|부평시장'].includes(pair));
+  return (line==='청주선'&&pair==='구성|주성')||(line==='인천종단선'&&['갈산|부평시장','부평|부평시장'].includes(pair))||_metroMapPendingEdge(line,a,b);
 }
 function _metroMapProjectedSegment(line,a,b,from,to){
-  const revision=globalThis.NIMBI_METRO_JANUARY_REVISION;
-  const ids=revision?.stationIds||{};
-  const proof=globalThis.NIMBI_CURRENT_METRO_GEOMETRY?.segments?.find(s=>s.family===line&&s.a===ids[a]&&s.b===ids[b]);
-  if(!proof)return _metroMapProofRequired(line,a,b)?null:[from,to];
-  const coords=proof.points,origin=coords[0],end=coords.at(-1);
+  const proof=_metroMapSourceProof(line,a,b),reverse=!proof&&_metroMapSourceProof(line,b,a);
+  if(!proof&&!reverse)return _metroMapProofRequired(line,a,b)?null:[from,to];
+  const coords=proof?proof.points:reverse.points.slice().reverse(),origin=coords[0],end=coords.at(-1);
   const lonScale=Math.cos((origin[1]+end[1])*Math.PI/360);
   const sx=(end[0]-origin[0])*lonScale,sy=-(end[1]-origin[1]),den=sx*sx+sy*sy;
   if(!den||coords.length<2)return null;
@@ -3339,12 +3352,12 @@ function _updateMetroMapTrains(svgEl){
   }else if(_mapCurrentLine.startsWith('metropick:')){
     lines=METRO_LINES.filter(line=>_metroPickSet.has(line.id));
   }
-  const markers=[];
+  const markers=[];let pendingPositions=0;
   lines.forEach(line=>_metroLineLiveTrains(line.name).forEach(train=>{
     const from=_mapStnPos[train.fromStn],to=_mapStnPos[train.toStn]||from;if(!from||!to)return;
     const frac=train.atStation?0:Math.min(1,Math.max(0,train.frac||0));
     const segment=_metroMapSegments.get(_metroMapSegmentKey(line.name,train.fromStn,train.toStn));
-    if(_metroMapRevisedLine(line.name)&&!train.atStation&&!segment)return;
+    if(_metroMapRevisedLine(line.name)&&!train.atStation&&(!segment||_metroMapDirectionPending(line.name,train.fromStn,train.toStn))){pendingPositions++;return;}
     const position=segment?_metroMapPointAlong(segment,frac):{x:from.x+(to.x-from.x)*frac,y:from.y+(to.y-from.y)*frac,angle:Math.atan2(to.y-from.y,to.x-from.x)*180/Math.PI};
     markers.push({line,train,...position});
   }));
@@ -3365,7 +3378,7 @@ function _updateMetroMapTrains(svgEl){
     else svgEl.appendChild(layer);
   }
   svgEl.querySelectorAll('.metro-map-train').forEach(node=>{const line=node.dataset.line,svc=Number(node.dataset.svc),entry=markers.find(item=>item.line.name===line&&item.train.svcIdx===svc);if(entry){const open=event=>{event.stopPropagation();openMetroTrain(line,svc,entry.train.clickClock);};node.addEventListener('click',open);node.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();open(event);}});}});
-  const countEl=document.getElementById('map-train-count');if(countEl)countEl.textContent=`운행 중 ${markers.length}편`;
+  const countEl=document.getElementById('map-train-count');if(countEl)countEl.textContent=`운행 중 ${markers.length+pendingPositions}편${pendingPositions?' · 위치 미표시 '+pendingPositions+'편':''}`;
 }
 
 function updateMapTrains(){
@@ -5075,6 +5088,8 @@ function showMapLine(lineKey, btn){
     :(typeof lineKey==='string'&&lineKey.startsWith('metropick:'))?_metroPickAsMapLine()
     :(typeof lineKey==='string'&&lineKey.startsWith('metro:'))?_metroAsMapLine(lineKey.slice(6))
     :(lineKey==='all'?_allAsMapLine():MAP_LINES[lineKey]);
+  const schematicLabel=document.getElementById('map-schematic-notice');
+  if(schematicLabel)schematicLabel.hidden=!line?.isMetro;
   if(!line){ const wrap=document.getElementById('map-svg-wrap'); if(wrap&&typeof lineKey==='string'&&lineKey.startsWith('metropick:'))wrap.innerHTML='<div style="padding:40px 16px;text-align:center;color:var(--text2)">겹쳐 볼 노선을 칩에서 선택하세요</div>'; return; }
   const reachView=_mapReachability&&(
     (_mapReachability.mode==='train'&&['all','north','allregions'].includes(lineKey))||
@@ -5184,8 +5199,12 @@ function showMapLine(lineKey, btn){
     let d='';
     if(verified){
       for(let i=1;i<r.stations.length;i++){
-        const a=r.stations[i-1],b=r.stations[i],pa={x:a.x+ox,y:a.y+oy},pb={x:b.x+ox,y:b.y+oy};
-        const points=_metroMapProjectedSegment(r.metroLine,a.n,b.n,pa,pb);if(!points)continue;
+        const a=r.stations[i-1],b=r.stations[i],pa=stnPos[a.n],pb=stnPos[b.n];
+        const points=_metroMapProjectedSegment(r.metroLine,a.n,b.n,pa,pb);
+        if(!points){
+          parts.push(`<path class="map-pending-geometry" d="M${pa.x},${pa.y} L${pb.x},${pb.y}" fill="none" stroke="${r.color}" stroke-width="3" stroke-dasharray="2,6" opacity=".65"><title>시간표 연결 확인 · 실제 선형 확인 중</title></path>`);
+          continue;
+        }
         _metroMapSegments.set(_metroMapSegmentKey(r.metroLine,a.n,b.n),points);
         _metroMapSegments.set(_metroMapSegmentKey(r.metroLine,b.n,a.n),points.slice().reverse());
         d+=_metroMapSegmentPath(points)+' ';
@@ -5199,6 +5218,7 @@ function showMapLine(lineKey, btn){
         const a=r.stations[i],b=r.stations[i+1];
         if(!reachView.edges.has(_mapReachEdgeKey(a.n,b.n)))continue;
         const segment=_metroMapSegments.get(_metroMapSegmentKey(r.metroLine,a.n,b.n));
+        if(_metroMapRevisedLine(r.metroLine)&&!segment)continue;
         const d=segment?_metroMapSegmentPath(segment):smoothPath([a,b],ox,oy);
         parts.push(`<path class="map-reachable-route" d="${d}" fill="none" stroke="var(--accent)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" opacity=".95" pointer-events="none"/>`);
       }
@@ -13053,16 +13073,17 @@ function _sxRoute(names,curBase,axisX,Y,color,opts){
 function _metroSchCanvasLegacy(l){
   const color=l.color, F=x=>(+x).toFixed(1), {NAMEW,TOP,ROW,G,BW,PO}=SX;
   const GEO=(typeof METRO_GEO!=='undefined')?METRO_GEO[l.name]:null;
-  const mCoords=(GEO&&GEO.m)||l.stations.map(()=>null);
-  const Y=_sxY(mCoords, ROW), n=l.stations.length;
+  const revised=_metroMapRevisedLine(l.name),main=revised?(l.routes?.[0]?.stations||l.stations):l.stations;
+  const mCoords=(GEO&&GEO.m)||main.map(()=>null);
+  const Y=_sxY(mCoords, ROW), n=main.length;
   const MAINX=96;
-  const mainIdx={}; l.stations.forEach((s,i)=>{if(mainIdx[s]==null)mainIdx[s]=i;});
-  const R=_sxRoute(l.stations, l.name, MAINX, Y, color, {termTop:!l.loop, termBottom:!l.loop});
+  const mainIdx={}; main.forEach((s,i)=>{if(mainIdx[s]==null)mainIdx[s]=i;});
+  const R=_sxRoute(main, l.name, MAINX, Y, color, {termTop:!l.loop, termBottom:!l.loop});
   let platsSVG=R.plats, tracksSVG=R.tracks, namesHTML='', labelsHTML='';
   // 역명(좌측 고정 게터)
-  l.stations.forEach((s,i)=>{ const end=(i===0||i===n-1);
+  main.forEach((s,i)=>{ const end=(i===0||i===n-1);
     namesHTML+=`<span class="tsx-name${end?' end':''}" style="top:${F(Y[i])}px">${_opsEsc(s)}</span>`; });
-  let curMaxX=R.maxX, H=Y[n-1]+34;
+  let curMaxX=R.maxX, H=Y[n-1]+34;const branchRoutes=[];
   // ── 지선: 동일 엔진으로 완전 배선(자체 축) ──
   ((GEO&&GEO.b)||[]).forEach(b=>{ if(!b.s||b.s.length<2||!b.c||b.c.some(x=>!x))return;
     let jb=b.s.findIndex((s,i)=>mainIdx[s]!=null&&((i+1<b.s.length&&mainIdx[b.s[i+1]]==null)||(i-1>=0&&mainIdx[b.s[i-1]]==null)));
@@ -13073,6 +13094,7 @@ function _metroSchCanvasLegacy(l){
     const bx=curMaxX+64;
     const BR=_sxRoute(b.s, l.name, bx, bY, color, {termTop:jb>0, termBottom:true});
     platsSVG+=BR.plats; tracksSVG+=BR.tracks;
+    branchRoutes.push({names:b.s,Y:bY,axis:bx,exclusive:new Set(b.s.filter(n=>mainIdx[n]==null))});
     // 분기 연결선(본선 하행 → 지선) Bézier
     const jy=bY[jb], tgtY=bY[jb<b.s.length-1?jb+1:jb];
     tracksSVG+=`<path d="M ${F(MAINX+G/2)} ${F(anchorY)} C ${F((MAINX+G/2+BR.up)/2)} ${F(anchorY)}, ${F(BR.up)} ${F(anchorY)}, ${F(BR.up)} ${F(tgtY)}" fill="none" stroke="${color}" stroke-width="3" opacity=".85"/>`;
@@ -13090,8 +13112,16 @@ function _metroSchCanvasLegacy(l){
   });
   // ── 열차: 실제 본선 트랙 위 ──
   let cnt=0; const tr=[];
-  _metroLineLiveTrains(l.name).forEach(t=>{ const fi=mainIdx[t.fromStn],ti=mainIdx[t.toStn]; if(fi==null||ti==null)return; cnt++;
-    const down=ti>fi; const y=t.atStation?Y[fi]:Y[fi]+t.frac*(Y[ti]-Y[fi]); const x=down?MAINX+G/2:MAINX-G/2;
+  _metroLineLiveTrains(l.name).forEach(t=>{
+    if(!revised){const fi=mainIdx[t.fromStn],ti=mainIdx[t.toStn];if(fi==null||ti==null)return;cnt++;
+      const down=ti>fi;tr.push({x:down?MAINX+G/2:MAINX-G/2,y:t.atStation?Y[fi]:Y[fi]+t.frac*(Y[ti]-Y[fi]),down,dest:t.dest});return;}
+    const stops=_sxMetroServiceStops(l.name,t.svcIdx);
+    const isEdge=names=>{const f=names.indexOf(t.fromStn),z=names.indexOf(t.toStn);return f>=0&&z>=0&&(t.atStation||Math.abs(f-z)===1);};
+    const eligible=branchRoutes.filter(r=>isEdge(r.names));
+    const branch=eligible.find(r=>stops.some(n=>r.exclusive.has(n)))||(!isEdge(main)?eligible[0]:null);
+    const names=branch?.names||main,rows=branch?.Y||Y,axis=branch?.axis||MAINX;
+    const fi=names.indexOf(t.fromStn),ti=names.indexOf(t.toStn);if(fi<0||ti<0||(!t.atStation&&Math.abs(fi-ti)!==1))return;cnt++;
+    const down=ti>fi; const y=t.atStation?rows[fi]:rows[fi]+t.frac*(rows[ti]-rows[fi]); const x=down?axis+G/2:axis-G/2;
     tr.push({x,y,down,dest:t.dest}); });
   tr.sort((a,b)=>a.y-b.y); let lastY=-99;
   tr.forEach(t=>{ const shift=(t.y-lastY<14)?1:0; lastY=t.y;
@@ -13394,7 +13424,7 @@ function _sxTopologyTrainLane(layer,topo,axisX,scale,down,serviceStops){
 }
 function _metroSchCanvas(l){
   const track=(typeof METRO_TRACK!=='undefined')&&METRO_TRACK[l.name];
-  if(!track||!Array.isArray(track.ss)||track.ss.length!==l.stations.length||!Array.isArray(track.rn)||!track.rn.length)
+  if(_metroMapRevisedLine(l.name)||!track||!Array.isArray(track.ss)||track.ss.length!==l.stations.length||!Array.isArray(track.rn)||!track.rn.length)
     return _metroSchCanvasLegacy(l);
   const color=l.color,F=x=>(+x).toFixed(1),GEO=(typeof METRO_GEO!=='undefined')?METRO_GEO[l.name]:null;
   const semantic=(typeof NIMBI_TRACK_SEMANTIC!=='undefined')?NIMBI_TRACK_SEMANTIC.analyzeLine({
