@@ -2986,6 +2986,7 @@ function jumpToTrain(no){
 // ── 노선도 ──
 let _mapCurrentLine = null;
 let _mapStnPos = {};
+let _metroMapSegments = new Map();
 let _mapSvgSize = {w:0,h:0,ox:0,oy:0};
 let _mapTrainInterval = null;
 let _mapLayerMode = 'station'; // 'station': 역 우선, 'train': 열차 우선
@@ -3287,6 +3288,42 @@ function _mapLineEdgeSet(key){
   return _mapEdgeCache[key]=e;
 }
 
+// The revised lines' diagram uses one projected source trace for each newly
+// verified geographical segment. Its displayed path, journey highlight and
+// moving train marker share this exact same sampled polyline.
+function _metroMapSegmentKey(line,a,b){return `${line}|${a}|${b}`;}
+function _metroMapRevisedLine(line){return !!globalThis.NIMBI_METRO_JANUARY_REVISION?.lines?.[line];}
+function _metroMapProofRequired(line,a,b){
+  const pair=[a,b].sort().join('|');
+  return (line==='청주선'&&pair==='구성|주성')||(line==='인천종단선'&&['갈산|부평시장','부평|부평시장'].includes(pair));
+}
+function _metroMapProjectedSegment(line,a,b,from,to){
+  const revision=globalThis.NIMBI_METRO_JANUARY_REVISION;
+  const ids=revision?.stationIds||{};
+  const proof=globalThis.NIMBI_CURRENT_METRO_GEOMETRY?.segments?.find(s=>s.family===line&&s.a===ids[a]&&s.b===ids[b]);
+  if(!proof)return _metroMapProofRequired(line,a,b)?null:[from,to];
+  const coords=proof.points,origin=coords[0],end=coords.at(-1);
+  const lonScale=Math.cos((origin[1]+end[1])*Math.PI/360);
+  const sx=(end[0]-origin[0])*lonScale,sy=-(end[1]-origin[1]),den=sx*sx+sy*sy;
+  if(!den||coords.length<2)return null;
+  const dx=to.x-from.x,dy=to.y-from.y;
+  const points=coords.map(p=>{
+    const px=(p[0]-origin[0])*lonScale,py=-(p[1]-origin[1]);
+    const along=(px*sx+py*sy)/den,normal=(-px*sy+py*sx)/den;
+    return {x:from.x+along*dx-normal*dy,y:from.y+along*dy+normal*dx};
+  });
+  points[0]=from;points[points.length-1]=to;return points;
+}
+function _metroMapPointAlong(points,fraction){
+  const lengths=points.slice(1).map((p,i)=>Math.hypot(p.x-points[i].x,p.y-points[i].y));
+  let distance=Math.min(1,Math.max(0,fraction))*lengths.reduce((a,b)=>a+b,0);
+  for(let i=0;i<lengths.length;i++)if(distance<=lengths[i]||i===lengths.length-1){
+    const a=points[i],b=points[i+1],f=lengths[i]?Math.max(0,Math.min(1,distance/lengths[i])):0;
+    return {x:a.x+(b.x-a.x)*f,y:a.y+(b.y-a.y)*f,angle:Math.atan2(b.y-a.y,b.x-a.x)*180/Math.PI};
+  }else distance-=lengths[i];
+  return {...points[0],angle:0};
+}
+function _metroMapSegmentPath(points){return points?.map((p,i)=>`${i?'L':'M'}${p.x.toFixed(3)},${p.y.toFixed(3)}`).join(' ')||'';}
 function _updateMetroMapTrains(svgEl){
   if(typeof METRO_LINES==='undefined'||typeof _metroLineLiveTrains!=='function')return;
   if(!_mapShowTrains){
@@ -3306,11 +3343,14 @@ function _updateMetroMapTrains(svgEl){
   lines.forEach(line=>_metroLineLiveTrains(line.name).forEach(train=>{
     const from=_mapStnPos[train.fromStn],to=_mapStnPos[train.toStn]||from;if(!from||!to)return;
     const frac=train.atStation?0:Math.min(1,Math.max(0,train.frac||0));
-    markers.push({line,train,x:from.x+(to.x-from.x)*frac,y:from.y+(to.y-from.y)*frac,angle:Math.atan2(to.y-from.y,to.x-from.x)*180/Math.PI});
+    const segment=_metroMapSegments.get(_metroMapSegmentKey(line.name,train.fromStn,train.toStn));
+    if(_metroMapRevisedLine(line.name)&&!train.atStation&&!segment)return;
+    const position=segment?_metroMapPointAlong(segment,frac):{x:from.x+(to.x-from.x)*frac,y:from.y+(to.y-from.y)*frac,angle:Math.atan2(to.y-from.y,to.x-from.x)*180/Math.PI};
+    markers.push({line,train,...position});
   }));
   const occupied=new Map();markers.forEach(marker=>{
     const key=`${Math.round(marker.x/4)},${Math.round(marker.y/4)}`,nth=occupied.get(key)||0;occupied.set(key,nth+1);
-    if(nth){const rad=7*Math.ceil(nth/2),sign=nth%2?1:-1,a=(marker.angle+90)*Math.PI/180;marker.x+=Math.cos(a)*rad*sign;marker.y+=Math.sin(a)*rad*sign;}
+    if(nth&&!_metroMapRevisedLine(marker.line.name)){const rad=7*Math.ceil(nth/2),sign=nth%2?1:-1,a=(marker.angle+90)*Math.PI/180;marker.x+=Math.cos(a)*rad*sign;marker.y+=Math.sin(a)*rad*sign;}
   });
   let html='<g id="train-layer" class="metro-map-train-layer">';
   markers.forEach(({line,train,x,y,angle})=>{
@@ -4923,7 +4963,7 @@ function _metroAsMapLine(id){
   const avg=segN?segSum/segN:32;
   const f=Math.min(6,Math.max(1,32/Math.max(avg,1)));
   return {name:l.name,color:l.color,isMetro:true,metroId:l.id,
-    routes:srcRoutes.map(r=>({color:l.color,dash:!!r.dash,
+    routes:srcRoutes.map(r=>({color:l.color,dash:!!r.dash,metroLine:l.name,
       stations:r.stations.map((n,i)=>({n,x:Math.round(r.xy[i][0]*f),y:Math.round(r.xy[i][1]*f)}))}))};
 }
 // 권역 전체 전철 노선도 — 해당 권역 전 노선을 한 좌표계로 겹쳐 그림(관제 모드처럼).
@@ -4943,7 +4983,7 @@ function _metroRegionAsMapLine(region){
   const f=Math.min(7,Math.max(3,44/Math.max(avg,1)));
   const routes=[];
   lines.forEach(l=>{(l.routes||[{stations:l.stations,xy:l.xy}]).forEach(r=>{
-    routes.push({color:l.color,dash:!!r.dash,
+    routes.push({color:l.color,dash:!!r.dash,metroLine:l.name,
       stations:r.stations.map((n,i)=>({n,x:Math.round(r.xy[i][0]*f),y:Math.round(r.xy[i][1]*f)}))});
   });});
   return _metroRegionCache[region]={name:region+' 권역 전체',color:'#8b949e',isMetro:true,allView:true,metroRegion:region,noSpread:true,lineCount:lines.length,routes};
@@ -4959,7 +4999,7 @@ function _metroRegionsAsMapLine(encodedRegions){
   let segSum=0,segN=0;
   lines.forEach(line=>(line.routes||[{stations:line.stations,xy:line.xy}]).forEach(route=>{for(let i=1;i<route.xy.length;i++){segSum+=Math.hypot(route.xy[i][0]-route.xy[i-1][0],route.xy[i][1]-route.xy[i-1][1]);segN++;}}));
   const avg=segN?segSum/segN:32,f=Math.min(7,Math.max(3,44/Math.max(avg,1))),routes=[];
-  lines.forEach(line=>(line.routes||[{stations:line.stations,xy:line.xy}]).forEach(route=>routes.push({color:line.color,dash:!!route.dash,stations:route.stations.map((name,index)=>({n:name,x:Math.round(route.xy[index][0]*f),y:Math.round(route.xy[index][1]*f)}))})));
+  lines.forEach(line=>(line.routes||[{stations:line.stations,xy:line.xy}]).forEach(route=>routes.push({color:line.color,dash:!!route.dash,metroLine:line.name,stations:route.stations.map((name,index)=>({n:name,x:Math.round(route.xy[index][0]*f),y:Math.round(route.xy[index][1]*f)}))})));
   return _metroJourneyRegionCache[key]={name:`${regions.join('·')} 경로 권역`,color:'#8b949e',isMetro:true,allView:true,metroRegions:regions,noSpread:true,lineCount:lines.length,routes};
 }
 // 겹쳐보기 — 사용자가 고른 노선들(_metroPickSet)만 한 좌표계에 겹쳐 그림.
@@ -4975,7 +5015,7 @@ function _metroPickAsMapLine(){
   const f=Math.min(7,Math.max(3,44/Math.max(avg,1)));
   const routes=[];
   lines.forEach(l=>{(l.routes||[{stations:l.stations,xy:l.xy}]).forEach(r=>{
-    routes.push({color:l.color,dash:!!r.dash,
+    routes.push({color:l.color,dash:!!r.dash,metroLine:l.name,
       stations:r.stations.map((n,i)=>({n,x:Math.round(r.xy[i][0]*f),y:Math.round(r.xy[i][1]*f)}))});
   });});
   return {name:'겹쳐보기',color:'#8b949e',isMetro:true,allView:true,noSpread:true,metroPick:true,lineCount:lines.length,routes};
@@ -5137,9 +5177,20 @@ function showMapLine(lineKey, btn){
       Object.entries(cnt).forEach(([k,c])=>{ if(c>=2)_hubSet.add(k); });
     }
   }
+  _metroMapSegments=new Map();
   routes.forEach(r=>{
     const isBranch=r.dash||false;   // 지선/경유: 본선과 같은 색, 점선
-    const d=smoothPath(r.stations, ox, oy);
+    const verified=_metroMapRevisedLine(r.metroLine);
+    let d='';
+    if(verified){
+      for(let i=1;i<r.stations.length;i++){
+        const a=r.stations[i-1],b=r.stations[i],pa={x:a.x+ox,y:a.y+oy},pb={x:b.x+ox,y:b.y+oy};
+        const points=_metroMapProjectedSegment(r.metroLine,a.n,b.n,pa,pb);if(!points)continue;
+        _metroMapSegments.set(_metroMapSegmentKey(r.metroLine,a.n,b.n),points);
+        _metroMapSegments.set(_metroMapSegmentKey(r.metroLine,b.n,a.n),points.slice().reverse());
+        d+=_metroMapSegmentPath(points)+' ';
+      }
+    }else d=smoothPath(r.stations, ox, oy);
     parts.push(`<path d="${d}" fill="none" stroke="${reachView||journeyView?'var(--text3)':r.color}" stroke-width="${isAllView?2.5:(isBranch?4:5)}" stroke-linecap="round" stroke-linejoin="round" ${isBranch?'stroke-dasharray="9,9"':''} opacity="${reachView||journeyView?0.18:(isAllView?0.75:(isBranch?0.85:1))}"/>`);
   });
   if(reachView&&reachView.edges){
@@ -5147,7 +5198,8 @@ function showMapLine(lineKey, btn){
       for(let i=0;i<r.stations.length-1;i++){
         const a=r.stations[i],b=r.stations[i+1];
         if(!reachView.edges.has(_mapReachEdgeKey(a.n,b.n)))continue;
-        const d=smoothPath([a,b],ox,oy);
+        const segment=_metroMapSegments.get(_metroMapSegmentKey(r.metroLine,a.n,b.n));
+        const d=segment?_metroMapSegmentPath(segment):smoothPath([a,b],ox,oy);
         parts.push(`<path class="map-reachable-route" d="${d}" fill="none" stroke="var(--accent)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" opacity=".95" pointer-events="none"/>`);
       }
     });
@@ -5158,7 +5210,10 @@ function showMapLine(lineKey, btn){
       const metroLine=graph.lineById[segment.lid]||{color:'#388bfd'};
       for(let i=0;i<segment.stns.length-1;i++){
         const a=stnPos[segment.stns[i]],b=stnPos[segment.stns[i+1]];if(!a||!b)continue;
-        parts.push(`<path class="map-journey-route" d="M${a.x},${a.y} L${b.x},${b.y}" fill="none" stroke="${metroLine.color}" stroke-width="5" stroke-linecap="round" opacity=".98" pointer-events="none"/>`);
+        const points=_metroMapSegments.get(_metroMapSegmentKey(metroLine.name,segment.stns[i],segment.stns[i+1]));
+        if(_metroMapRevisedLine(metroLine.name)&&!points)continue;
+        const d=points?_metroMapSegmentPath(points):`M${a.x},${a.y} L${b.x},${b.y}`;
+        parts.push(`<path class="map-journey-route" d="${d}" fill="none" stroke="${metroLine.color}" stroke-width="5" stroke-linecap="round" opacity=".98" pointer-events="none"/>`);
       }
     });
   }
@@ -11936,6 +11991,9 @@ function _metroPlatformOccurrence(line,stn,next){
   const data=(typeof METRO_PLATFORM_DIRECTIONS!=='undefined'&&METRO_PLATFORM_DIRECTIONS.lines?.[line])||null;
   const rows=data?.platforms?.[stn]||[],route=data?.route||[];
   if(!rows.length)return null;
+  // Verified January variant metadata is a direct passenger successor, not an
+  // index scan across concatenated branch routes. Never cross variant boundaries.
+  if(rows.some(row=>Object.prototype.hasOwnProperty.call(row,'next')))return rows.find(row=>row.next===next)||null;
   let best=null,bestGap=Infinity;
   rows.forEach(row=>{
     let bound=route.length;

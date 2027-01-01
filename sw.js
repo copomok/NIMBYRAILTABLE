@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nimbirail-2027010101';
+const CACHE_NAME = 'nimbirail-2027010102';
 const ACTIVE_INCIDENT_PLAN = '/NIMBYRAILTABLE/data/nimbi_active_incident_plan.js';
 const ACTIVE_INCIDENT_EXPIRES = Date.parse('2026-12-07T04:00:00+09:00');
 const ASSETS = [
@@ -61,6 +61,9 @@ const ASSETS = [
   '/NIMBYRAILTABLE/data/nimbi_metro_20260924_update.js',
   '/NIMBYRAILTABLE/data/nimbi_metro_station_renames.js',
   '/NIMBYRAILTABLE/data/nimbi_metro_20261023_update.js',
+  '/NIMBYRAILTABLE/data/nimbi_current_geo_map.js',
+  '/NIMBYRAILTABLE/data/nimbi_current_metro_geometry.js',
+  '/NIMBYRAILTABLE/data/nimbi_metro_20270101_update.js',
   '/NIMBYRAILTABLE/data/nimbi_20261027_metro_routes.js',
   '/NIMBYRAILTABLE/js/features/nimbi_congestion.js',
   '/NIMBYRAILTABLE/js/features/nimbi_engagement.js',
