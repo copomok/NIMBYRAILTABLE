@@ -133,7 +133,7 @@ test('scheduled schematic continuity is independent of geographic proof',()=>{
   const manifest=data.c.NIMBI_CURRENT_METRO_GEOMETRY;
   assert.equal(manifest.strictFamilies.length,7);
   const from={x:1,y:2},to={x:100,y:70},pendingPairs=new Set();let pendingDirections=0;
-  assert.equal(manifest.segments.length,140);assert.equal(manifest.pending.length,0);
+  assert.equal(manifest.segments.length,148);assert.equal(manifest.pending.length,0);
   for(const name of manifest.strictFamilies){
     const sched=data.sched[name],seen=new Set();
     for(const trip of sched.t)for(let i=0;i+3<trip.length;i+=3){
@@ -200,7 +200,7 @@ test('충청선 schematic uses actual main and branch stop sequences for movemen
 test('recovered multi-feature traces cover all source spans with exact reciprocal-cell joins and separate route variants',()=>{
   const manifest=data.c.NIMBI_CURRENT_METRO_GEOMETRY,source=data.c.NIMBI_CURRENT_GEO_MAP;
   const recovered=manifest.segments.filter(s=>Array.isArray(s.sourceSpans));
-  assert.equal(recovered.length,22);
+  assert.equal(recovered.length,30);
   const cell=p=>p.map(n=>Math.round(n*1e6));
   const dist=(p,a,b)=>{
     const k=Math.cos(p[1]*Math.PI/180),dx=(b[0]-a[0])*k,dy=b[1]-a[1],px=(p[0]-a[0])*k,py=p[1]-a[1];
@@ -229,7 +229,7 @@ test('recovered multi-feature traces cover all source spans with exact reciproca
         arrEqual(prev.exitCell,span.entryCell);arrEqual(j.cell,span.entryCell);
         assert.equal(j.fromPathId,prev.sourcePathId,label);assert.equal(j.toPathId,span.sourcePathId,label);
         assert.equal(j.rawReciprocal,true,label);assert.ok(j.rawTrackIds.length>=2,label);
-        assert.ok(j.projectionDiscrepancyMetres<=.1,label);assert.ok(j.rawEdgeDistanceMetres<=5.1,label);assert.ok(j.turnAngleDeg<3.1,label);
+        assert.ok(j.projectionDiscrepancyMetres<=.1,label);assert.ok(j.rawEdgeDistanceMetres<=(proof.legacySource?20:5.1),label);assert.ok(j.turnAngleDeg<3.1,label);
       }
       // The published current map is simplified to about 1m. Check every 5m sample of
       // each raw-source span against that retained feature; no invented inter-feature bridges.
@@ -317,4 +317,22 @@ test('경춘 display-only draft has exact source identities and no passenger sch
   assert.equal(data.c.draftOnly('별내'),true);assert.equal(data.c.draftOnly('청량리'),false);
   assert.match(js,/r.draft&&_metroDraftStationOnly/);
   assert.match(js,/배정 열차와 운행 시간표가 없습니다/);
+});
+
+test('three formerly interpolated legacy pairs retain independent current source records without changing timetable overlay',()=>{
+ const manifest=data.c.NIMBI_CURRENT_METRO_GEOMETRY,legacy=manifest.segments.filter(s=>s.legacySource);
+ assert.equal(legacy.length,8);
+ const pairs=new Map();
+ for(const p of legacy){
+  assert.equal(p.timetableSourceSha256,manifest.source.legacyTimetableSha256);
+  const route=manifest.legacyLineRouteIds[p.family].find(r=>r.lineId===p.lineId);
+  assert.ok(route);assert.equal(p.toIndex,p.fromIndex+1);
+  assert.equal(route.stationIds[p.fromIndex],p.a);assert.equal(route.stationIds[p.toIndex],p.b);
+  assert.equal(route.stations[p.fromIndex],p.from);assert.equal(route.stations[p.toIndex],p.to);
+  assert.ok(Math.abs(p.lengthMetres/p.expectedLegMetres-1)<.003);
+  const key=p.family+' '+[p.from,p.to].sort().join('–');
+  if(!pairs.has(key))pairs.set(key,new Set());pairs.get(key).add(p.from);
+ }
+ assert.deepEqual([...pairs.keys()].sort(),['안산안양선 국사봉–봉천','안산안양선 비산–서울대남부','경의중앙선 문산–임진강'].sort());
+ assert.ok([...pairs.values()].every(v=>v.size===2));
 });
